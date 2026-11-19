@@ -40,6 +40,9 @@ module.exports = {
     },
     android: {
       package: 'com.aportaciones.app',
+      // Play rechaza un AAB con un versionCode que ya subiste: súbelo en 1 en cada versión que
+      // mandes a Play (y cambia `version` arriba, que es lo que ve el usuario).
+      versionCode: 1,
       // Permisos que traen las librerías y la app no usa. Play pide justificar los de fotos y
       // videos (READ_MEDIA_*) y solo los acepta si la app necesita ver toda la galería; para
       // guardar descargas no hacen falta.

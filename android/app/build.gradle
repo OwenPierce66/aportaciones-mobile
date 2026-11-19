@@ -93,6 +93,16 @@ if (!googleMapsApiKey && dotEnvFile.exists()) {
     }
 }
 
+// withAndroidEnv: firma para Google Play (llave de subida, fuera de git; ver plugins/withAndroidEnv.js).
+def firmaPlay = null
+def firmaRuta = findProperty("APORTACIONES_FIRMA") ?: System.getenv("APORTACIONES_FIRMA")
+if (firmaRuta && file(firmaRuta).exists()) {
+    firmaPlay = new Properties()
+    file(firmaRuta).withInputStream { firmaPlay.load(it) }
+} else {
+    logger.warn("Sin llave de subida (APORTACIONES_FIRMA): el release se firma con la llave de depuracion y Play no lo acepta.")
+}
+
 android {
     ndkVersion rootProject.ext.ndkVersion
 
@@ -117,6 +127,14 @@ android {
             keyAlias 'androiddebugkey'
             keyPassword 'android'
         }
+        release {
+            if (firmaPlay) {
+                storeFile file(firmaPlay["storeFile"])
+                storePassword firmaPlay["storePassword"]
+                keyAlias firmaPlay["keyAlias"]
+                keyPassword firmaPlay["keyPassword"]
+            }
+        }
     }
     buildTypes {
         debug {
@@ -125,7 +143,7 @@ android {
         release {
             // Caution! In production, you need to generate your own keystore file.
             // see https://reactnative.dev/docs/signed-apk-android.
-            signingConfig signingConfigs.debug
+            signingConfig firmaPlay ? signingConfigs.release : signingConfigs.debug
             def enableShrinkResources = findProperty('android.enableShrinkResourcesInReleaseBuilds') ?: 'false'
             shrinkResources enableShrinkResources.toBoolean()
             minifyEnabled enableMinifyInReleaseBuilds
