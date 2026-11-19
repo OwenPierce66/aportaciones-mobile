@@ -14,9 +14,16 @@ const LOCAL_IP = Platform.OS === 'android' && __DEV__
   : extra.apiLocalIp ?? '192.168.1.115';
 const API_PORT = extra.apiPort    ?? '8001';
 const REMOTE_API_URL = 'https://aportaciones-backend.onrender.com/api/';
+// En la web de desarrollo el backend corre en la misma computadora que sirve la página. Con el
+// nombre con que se abrió (no "localhost") también funciona desde un teléfono en el mismo Wi-Fi:
+// http://<IP de la PC>:19006 → API en http://<IP de la PC>:8001.
+const WEB_HOST =
+  Platform.OS === 'web' && typeof window !== 'undefined' && window.location?.hostname
+    ? window.location.hostname
+    : 'localhost';
 const LOCAL_API_URL =
   Platform.OS === 'web'
-    ? `http://localhost:${API_PORT}/api/`
+    ? `http://${WEB_HOST}:${API_PORT}/api/`
     : `http://${LOCAL_IP}:${API_PORT}/api/`;
 
 const API_URL = (
@@ -29,17 +36,22 @@ export const UPLOAD_TIMEOUT_MS = 120000;
 // ─────────────────────────────────────────────────────────────────────────────
 // HELPER: Construye la URL de medios correctamente sin importar el entorno
 // ─────────────────────────────────────────────────────────────────────────────
+const hostOf = (url) => (url.match(/^https?:\/\/([^/:?#]+)/) || [])[1] || '';
+const API_HOSTNAME = hostOf(API_ORIGIN);
+// Hosts de un backend local. El proxy de desarrollo (nginx) arma las URLs con el host con que se
+// le pidió pero SIN su puerto, así que se rehacen con la dirección del API (con puerto). 10.0.2.2
+// es la computadora vista desde el emulador; API_HOSTNAME cubre cualquier otra forma de llegar a
+// la PC (p. ej. su IP de Tailscale, 100.x, al ver la web desde el teléfono).
+const isLocalMediaHost = (host) =>
+  host === 'localhost' ||
+  host === '127.0.0.1' ||
+  host === '10.0.2.2' ||
+  host.startsWith('192.168.') ||
+  host === API_HOSTNAME;
+
 export const getImageUrl = (path) => {
   if (!path) return null;
-  // Las URLs de un backend local se rehacen con la dirección del API (con su puerto): el proxy
-  // de desarrollo las devuelve sin puerto. 10.0.2.2 es la computadora vista desde el emulador.
-  if (
-    path.startsWith('http') &&
-    !path.includes('localhost') &&
-    !path.includes('127.0.0.1') &&
-    !path.includes('10.0.2.2') &&
-    !path.includes('192.168.')
-  ) {
+  if (path.startsWith('http') && !isLocalMediaHost(hostOf(path))) {
     return path;
   }
   let cleanPath = path;
