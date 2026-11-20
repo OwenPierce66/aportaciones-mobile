@@ -15,6 +15,7 @@ import { useReelsInfinite } from '../hooks/useApi';
 import { useViewAs } from '../hooks/useViewAs';
 import ViewAsBanner from '../components/ViewAsBanner';
 import { buildReelsFromPages } from '../utils/reelsPages';
+import { topBarPadding } from '../utils/topBar';
 import TieredLikesModal from './TieredLikesModal';
 import { makeTierCounts } from '../utils/likeTiers';
 import ReelItem from './ReelItem'; 
@@ -829,15 +830,15 @@ const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: '#000' },
   emptyReels: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 12, paddingHorizontal: 32 },
   emptyReelsText: { color: '#aaa', fontSize: 15, textAlign: 'center' },
-  topBar: { position: 'absolute', top: Platform.OS === 'ios' ? 50 : 42, width: '100%', flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', zIndex: 10, paddingHorizontal: 15, pointerEvents: 'box-none' },
+  topBar: { position: 'absolute', top: topBarPadding(50), width: '100%', flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', zIndex: 10, paddingHorizontal: 15, pointerEvents: 'box-none' },
   topBarLeft: { flex: 1, minHeight: 36, justifyContent: 'center', alignItems: 'flex-start' },
   reelsMenuButton: { padding: 4 },
-  viewAsBanner: { position: 'absolute', top: Platform.OS === 'ios' ? 92 : 84, left: 12, right: 12, zIndex: 11, borderRadius: 12 },
+  viewAsBanner: { position: 'absolute', top: topBarPadding(50) + 42, left: 12, right: 12, zIndex: 11, borderRadius: 12 },
   topBarCenter: { flexDirection: 'row', justifyContent: 'center', alignItems: 'center', flex: 3 },
   topBarRight: { flex: 1, alignItems: 'flex-end' },
   topTab: { color: 'rgba(255,255,255,0.6)', fontSize: 16, fontWeight: '700', marginHorizontal: 12, textShadow: '1px 1px 3px rgba(0, 0, 0, 0.5)' },
   activeTab: { color: '#fff', fontSize: 17 },
-  pausedFilterButton: { position: 'absolute', top: Platform.OS === 'ios' ? 50 : 42, right: 15, zIndex: 11, padding: 4 },
+  pausedFilterButton: { position: 'absolute', top: topBarPadding(50), right: 15, zIndex: 11, padding: 4 },
   filterButtonIcon: { textShadowColor: 'rgba(0,0,0,0.6)', textShadowOffset: { width: 0, height: 1 }, textShadowRadius: 4 },
   emptyReels: { minHeight: 240, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 28 },
   emptyReelsText: { color: '#fff', fontSize: 14, textAlign: 'center' },

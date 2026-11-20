@@ -3,6 +3,7 @@ import {
   ActivityIndicator, FlatList, Platform, StyleSheet, Text, TouchableOpacity, View,
 } from 'react-native';
 import Modal from './Modal';
+import { topBarPadding } from '../utils/topBar';
 import { Ionicons } from '@expo/vector-icons';
 import { FeedVideoVisibilityContext } from '@components/TaskPostCard';
 
@@ -98,7 +99,7 @@ const TaskSharesModal = ({
 
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: '#FEF6F5' },
-  header: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 16, paddingTop: 34, paddingBottom: 16, backgroundColor: '#fff' },
+  header: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 16, paddingTop: topBarPadding(34), paddingBottom: 16, backgroundColor: '#fff' },
   headerBack: { width: 40, height: 40, justifyContent: 'center', alignItems: 'flex-start' },
   headerTitle: { flex: 1, fontSize: 24, fontWeight: '800', color: '#333' },
   listWrap: { flex: 1 },
