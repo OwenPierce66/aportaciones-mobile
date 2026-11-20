@@ -3,6 +3,7 @@ import { View, Text, TouchableOpacity, StyleSheet, Alert } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useSubscriptionStatus } from '@hooks/useApi';
 import SubscribeSheet from './SubscribeSheet';
+import { paymentsEnabled } from '../utils/playBilling';
 import {
   PAYMENTS_UNAVAILABLE,
   SUBSCRIPTION_TIERS,
@@ -28,7 +29,7 @@ const ProfileSubscription = ({ userId, username, isCurrentUser, navigation }) =>
   const subscribers = status.subscribers_count;
   const openManage = () => navigation.navigate('Subscriptions');
   const openSubscribe = () => {
-    if (status.stripe_enabled) setSheetVisible(true);
+    if (paymentsEnabled(status)) setSheetVisible(true);
     else Alert.alert(PAYMENTS_UNAVAILABLE.title, PAYMENTS_UNAVAILABLE.message);
   };
 
@@ -65,7 +66,7 @@ const ProfileSubscription = ({ userId, username, isCurrentUser, navigation }) =>
       <View style={styles.actions}>
         {!mine ? (
           <TouchableOpacity
-            style={[styles.button, styles.primaryButton, !status.stripe_enabled && styles.primaryButtonDisabled]}
+            style={[styles.button, styles.primaryButton, !paymentsEnabled(status) && styles.primaryButtonDisabled]}
             onPress={openSubscribe}
             accessibilityRole="button"
           >

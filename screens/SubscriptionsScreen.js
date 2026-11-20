@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import {
   View, Text, StyleSheet, TouchableOpacity, ScrollView, RefreshControl, Switch,
-  ActivityIndicator, Alert, Platform,
+  ActivityIndicator, Alert, Platform, Linking,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useQueryClient } from '@tanstack/react-query';
@@ -15,10 +15,12 @@ import {
   renewalText,
   subscriptionErrorMessage,
 } from '../utils/subscriptions';
+import { paymentsEnabled } from '../utils/playBilling';
 
 /**
  * Mis suscripciones: las que pago (mía o regaladas, con su renovación
- * automática) y las que recibo, que se suman en mi perfil.
+ * automática) y las que recibo, que se suman en mi perfil. La renovación de
+ * las de Google Play se maneja en Google Play.
  */
 const SubscriptionsScreen = ({ navigation, route }) => {
   const queryClient = useQueryClient();
@@ -51,7 +53,7 @@ const SubscriptionsScreen = ({ navigation, route }) => {
 
   // El botón siempre se ve; si aún no se puede pagar, se explica por qué.
   const openSubscribe = () => {
-    if (data?.stripe_enabled) setSheetVisible(true);
+    if (paymentsEnabled(data)) setSheetVisible(true);
     else Alert.alert(PAYMENTS_UNAVAILABLE.title, PAYMENTS_UNAVAILABLE.message);
   };
 
@@ -101,7 +103,7 @@ const SubscriptionsScreen = ({ navigation, route }) => {
             </Text>
             {!hasOwnActive && !name ? (
               <TouchableOpacity
-                style={[styles.primaryButton, !data?.stripe_enabled && styles.primaryButtonDisabled]}
+                style={[styles.primaryButton, !paymentsEnabled(data) && styles.primaryButtonDisabled]}
                 onPress={openSubscribe}
                 accessibilityRole="button"
               >
@@ -109,7 +111,7 @@ const SubscriptionsScreen = ({ navigation, route }) => {
                 <Text style={styles.primaryText}>Suscribirme</Text>
               </TouchableOpacity>
             ) : null}
-            {data && !data.stripe_enabled && !name ? (
+            {data && !paymentsEnabled(data) && !name ? (
               <Text style={styles.hint}>{PAYMENTS_UNAVAILABLE.message}</Text>
             ) : null}
           </View>
@@ -134,7 +136,17 @@ const SubscriptionsScreen = ({ navigation, route }) => {
                   {formatMoney(sub.amount, sub.currency)} al mes · {renewalText(sub)}
                 </Text>
               </View>
-              {sub.is_active && !name ? (
+              {sub.is_active && !name && sub.provider === 'google_play' && sub.manage_url ? (
+                <TouchableOpacity
+                  style={styles.renew}
+                  onPress={() => Linking.openURL(sub.manage_url)}
+                  accessibilityRole="button"
+                  accessibilityLabel="Manejar la renovación en Google Play"
+                >
+                  <Ionicons name="logo-google-playstore" size={22} color="#2f9e44" />
+                  <Text style={styles.renewLabel}>Renovación</Text>
+                </TouchableOpacity>
+              ) : sub.is_active && !name && sub.provider !== 'google_play' ? (
                 <View style={styles.renew}>
                   {updatingId === sub.id ? (
                     <ActivityIndicator size="small" color="#2f9e44" />

@@ -1,13 +1,15 @@
 /**
  * hooks/useSubscriptionCheckout.js
  *
- * Abre el pago de Stripe Checkout en el navegador y, al volver a la app,
+ * Web: abre el pago de Stripe Checkout en el navegador y, al volver a la app,
  * confirma con el backend si ya quedó pagado (sin esperar al webhook).
+ * Android: compra con Google Play (startPlayPurchase; ver utils/playStore.js).
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AppState, Linking } from 'react-native';
 import { useQueryClient } from '@tanstack/react-query';
 import api from '@api';
+import { buyWithPlay, onPlayPurchaseConfirmed } from '../utils/playStore';
 import { invalidateUserBadges } from './useUserBadges';
 
 // Si la persona vuelve varias veces sin pagar, se deja de preguntar.
@@ -43,6 +45,24 @@ export function useSubscriptionCheckout() {
     return () => listener.remove();
   }, [refresh]);
 
+  // Compras de Google Play que se confirman fuera de la hoja (p. ej. al abrir la app).
+  useEffect(() => onPlayPurchaseConfirmed(refresh), [refresh]);
+
+  /** Google Play: { tier, recipientId? }. Resuelve { status: 'confirmed' | 'pending' | 'cancelled' }. */
+  const startPlayPurchase = useCallback(async ({ tier, recipientId = null }) => {
+    setIsStarting(true);
+    try {
+      const result = await buyWithPlay(() => api.post('subscriptions/play/', {
+        tier,
+        ...(recipientId ? { recipient_id: recipientId } : {}),
+      }));
+      refresh();
+      return result;
+    } finally {
+      setIsStarting(false);
+    }
+  }, [refresh]);
+
   /** body: { amount, currency, auto_renew, recipient_id? }. Lanza el error del backend. */
   const startCheckout = useCallback(async (body) => {
     setIsStarting(true);
@@ -56,5 +76,5 @@ export function useSubscriptionCheckout() {
     }
   }, []);
 
-  return { startCheckout, isStarting };
+  return { startCheckout, startPlayPurchase, isStarting };
 }

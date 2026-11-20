@@ -15,7 +15,8 @@ import { compressImage } from '../utils/compressImage';
 import { withLegacyLink } from '../utils/links';
 import { isPetition } from '../utils/petitionSupport';
 import { CURRENCIES, amountError, formatMoney, subscriptionErrorMessage } from '../utils/subscriptions';
-import { openPetitionSupportCheckout } from '@hooks/usePetitionSupport';
+import { buyPetitionSupportWithPlay, openPetitionSupportCheckout } from '@hooks/usePetitionSupport';
+import { SUPPORT_TIERS, USES_PLAY_BILLING, fallbackPrice } from '../utils/playBilling';
 import SupportAmountFields from '@components/SupportAmountFields';
 import TaskSearchPicker from '@components/TaskSearchPicker';
 import SmartTextInput from '@components/SmartTextInput';
@@ -122,8 +123,10 @@ const CreateTaskScreen = ({ navigation, route }) => {
     editTask?.previous_task_info?.chosen ? editTask.previous_task_info : null,
   );
   const [seriesPicker, setSeriesPicker] = useState(null);
-  // Apoyo monetario opcional al crear una petición: se paga en Stripe justo después de crearla.
+  // Apoyo monetario opcional al crear una petición: se paga justo después de crearla, en Stripe
+  // (web, monto libre) o en Google Play (Android, monto fijo).
   const [supportOnCreate, setSupportOnCreate] = useState(false);
+  const [supportTier, setSupportTier] = useState(SUPPORT_TIERS[0].tier);
   const [supportCurrency, setSupportCurrency] = useState('mxn');
   const [supportAmountText, setSupportAmountText] = useState(String(CURRENCIES.mxn.recommended));
 
@@ -415,7 +418,7 @@ const CreateTaskScreen = ({ navigation, route }) => {
       return Alert.alert('Falta elegir el tipo', 'Selecciona consejos, peticiones o historias.');
     }
     const wantsSupport = !editTask && supportOnCreate && isPetition({ pch: tema });
-    const supportError = wantsSupport ? amountError(supportAmountText, supportCurrency, '') : null;
+    const supportError = wantsSupport && !USES_PLAY_BILLING ? amountError(supportAmountText, supportCurrency, '') : null;
     if (supportError) {
       return Alert.alert('Revisa el apoyo', supportError);
     }
@@ -582,10 +585,14 @@ const CreateTaskScreen = ({ navigation, route }) => {
       if (wantsSupport && createdTaskId) {
         // La petición ya existe: si el pago falla o se cancela, se puede apoyar después desde el menú de 3 puntos.
         try {
-          await openPetitionSupportCheckout(createdTaskId, {
-            amount: supportAmountText.trim().replace(',', '.'),
-            currency: supportCurrency,
-          });
+          if (USES_PLAY_BILLING) {
+            await buyPetitionSupportWithPlay(createdTaskId, supportTier);
+          } else {
+            await openPetitionSupportCheckout(createdTaskId, {
+              amount: supportAmountText.trim().replace(',', '.'),
+              currency: supportCurrency,
+            });
+          }
         } catch (supportErr) {
           Alert.alert(
             'La petición se creó, pero no se pudo abrir el pago',
@@ -987,7 +994,29 @@ Puedes apoyarla después desde el menú de 3 puntos.`,
             <Ionicons name={supportOnCreate ? 'checkbox' : 'square-outline'} size={22} color="#2f9e44" />
             <Text style={styles.supportToggleText}>Apoyar mi petición al crearla</Text>
           </TouchableOpacity>
-          {supportOnCreate ? (
+          {supportOnCreate && USES_PLAY_BILLING ? (
+            <>
+              <View style={styles.supportTiers}>
+                {SUPPORT_TIERS.map(({ tier }) => (
+                  <TouchableOpacity
+                    key={tier}
+                    style={[styles.supportTier, supportTier === tier && styles.supportTierActive]}
+                    onPress={() => setSupportTier(tier)}
+                    accessibilityRole="button"
+                    accessibilityState={{ selected: supportTier === tier }}
+                  >
+                    <Text style={[styles.supportTierText, supportTier === tier && styles.supportTierTextActive]}>
+                      {fallbackPrice(tier)}
+                    </Text>
+                  </TouchableOpacity>
+                ))}
+              </View>
+              <Text style={styles.visibilityHint}>
+                Al guardar se crea la petición y se abre Google Play para pagar {fallbackPrice(supportTier)}.
+                Lo que aportes suma al total recaudado.
+              </Text>
+            </>
+          ) : supportOnCreate ? (
             <>
               <SupportAmountFields
                 currency={supportCurrency}
@@ -1185,7 +1214,15 @@ const styles = StyleSheet.create({
   visibilityTextActive: { color: '#fff' },
   visibilityHint: { marginTop: 8, fontSize: 12, color: '#868e96' },
   supportToggle: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingVertical: 6 },
-  supportToggleText: { fontSize: 14, fontWeight: '700', color: '#2b8a3e' }
+  supportToggleText: { fontSize: 14, fontWeight: '700', color: '#2b8a3e' },
+  supportTiers: { flexDirection: 'row', gap: 8, marginTop: 8 },
+  supportTier: {
+    flex: 1, alignItems: 'center', paddingVertical: 12, borderRadius: 12,
+    backgroundColor: '#f1f3f5', borderWidth: 2, borderColor: '#f1f3f5',
+  },
+  supportTierActive: { backgroundColor: '#ebfbee', borderColor: '#2f9e44' },
+  supportTierText: { fontSize: 14, fontWeight: '800', color: '#555' },
+  supportTierTextActive: { color: '#2b8a3e' }
 });
 
 export default CreateTaskScreen;

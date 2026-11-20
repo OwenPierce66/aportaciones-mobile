@@ -8,6 +8,7 @@ import 'moment/locale/es';
 import { useMe, useMyPetitionSupports } from '@hooks/useApi';
 import PetitionSupportersModal from '@components/PetitionSupportersModal';
 import { PAYMENTS_UNAVAILABLE, formatMoney } from '../utils/subscriptions';
+import { paymentsEnabled } from '../utils/playBilling';
 
 /**
  * Mis apoyos: las peticiones que apoyé (con lo que di a cada una) y lo que
@@ -72,7 +73,7 @@ const PetitionSupportsScreen = ({ navigation, route }) => {
               Son pagos únicos. Para apoyar una petición usa el menú de 3 puntos o el ícono 💵 de su tarjeta.
               Lo pagado en dólares se muestra en pesos.
             </Text>
-            {data && !data.stripe_enabled ? <Text style={styles.hint}>{PAYMENTS_UNAVAILABLE.message}</Text> : null}
+            {data && !paymentsEnabled(data) ? <Text style={styles.hint}>{PAYMENTS_UNAVAILABLE.message}</Text> : null}
           </View>
 
           <Text style={styles.sectionTitle}>{name ? 'Peticiones que apoyó' : 'Peticiones que apoyé'}</Text>

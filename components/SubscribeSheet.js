@@ -13,11 +13,14 @@ import {
   parseAmount,
   subscriptionErrorMessage,
 } from '../utils/subscriptions';
+import { GIFT_TIERS, SUBSCRIPTION_TIERS as PLAY_SUBSCRIPTION_TIERS, USES_PLAY_BILLING } from '../utils/playBilling';
+import PlayPurchaseSheet from './PlayPurchaseSheet';
 
 /**
- * Hoja para suscribirse: monto libre (mínimo 10 MXN o 1 USD), moneda y si se
+ * Hoja para suscribirse en la web: monto libre (mínimo 10 MXN o 1 USD), moneda y si se
  * renueva sola cada mes. `recipient` es el perfil al que se le regala; sin
  * él, la suscripción es para mí. El pago se hace en Stripe Checkout.
+ * En Android se usa PlaySubscribeSheet (abajo).
  */
 const SubscribeSheet = ({ visible, onClose, recipient = null }) => {
   const { startCheckout, isStarting } = useSubscriptionCheckout();
@@ -222,4 +225,36 @@ const styles = StyleSheet.create({
   footnote: { fontSize: 11, color: '#999', textAlign: 'center', marginTop: 10 },
 });
 
-export default SubscribeSheet;
+/**
+ * Android: niveles fijos con Google Play. Para mí, la suscripción se renueva cada mes; para
+ * otro perfil es un mes de regalo que no se renueva (Google deja una sola suscripción activa
+ * por producto y cuenta de Google).
+ */
+const PlaySubscribeSheet = ({ visible, onClose, recipient = null }) => {
+  const { startPlayPurchase } = useSubscriptionCheckout();
+  const isGift = Boolean(recipient);
+  const options = isGift
+    ? GIFT_TIERS.map(({ tier, product }) => ({ key: product, tier }))
+    : PLAY_SUBSCRIPTION_TIERS.map(({ tier, plan }) => ({ key: plan, tier }));
+  return (
+    <PlayPurchaseSheet
+      visible={visible}
+      onClose={onClose}
+      icon={isGift ? 'gift' : 'star'}
+      title={isGift ? `Regalar un mes a @${recipient.username}` : 'Suscribirme'}
+      subtitle={isGift
+        ? 'Tú pagas y la suscripción aparece en su perfil por un mes. No se renueva: cuando termine puedes regalarle otro.'
+        : 'Tu suscripción aparece en tu perfil y se renueva cada mes.'}
+      options={options}
+      subscription={!isGift}
+      buttonLabel={(price) => (isGift ? `Regalar un mes por ${price}` : `Suscribirme por ${price} al mes`)}
+      footnote={isGift
+        ? 'El pago se hace con Google Play. Es un solo cobro.'
+        : 'El pago se hace con Google Play. Puedes cancelar cuando quieras en Google Play › Pagos y suscripciones.'}
+      onBuy={(option) => startPlayPurchase({ tier: option.tier, recipientId: recipient?.id })}
+      doneMessage={isGift ? `@${recipient.username} ya tiene un mes de suscripción.` : 'Tu suscripción ya está activa.'}
+    />
+  );
+};
+
+export default USES_PLAY_BILLING ? PlaySubscribeSheet : SubscribeSheet;

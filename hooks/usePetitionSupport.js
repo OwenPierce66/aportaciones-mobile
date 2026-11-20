@@ -1,14 +1,16 @@
 /**
  * hooks/usePetitionSupport.js
  *
- * Apoyo monetario a peticiones: pago único en Stripe Checkout. Al volver a la
- * app se confirma con el backend (sin esperar al webhook) y el total nuevo se
- * muestra de inmediato en todas las tarjetas de esa petición.
+ * Apoyo monetario a peticiones: pago único. En la web, en Stripe Checkout: al volver a
+ * la app se confirma con el backend (sin esperar al webhook). En Android, con Google Play
+ * (monto fijo; ver utils/playStore.js). El total nuevo se muestra de inmediato en todas
+ * las tarjetas de esa petición.
  */
 import { useCallback, useState, useSyncExternalStore } from 'react';
 import { AppState, Linking } from 'react-native';
 import { useQueryClient } from '@tanstack/react-query';
 import api from '@api';
+import { buyWithPlay } from '../utils/playStore';
 
 const MAX_SYNC_ATTEMPTS = 5;
 // Las listas que traen tareas (y por tanto su support_total).
@@ -75,6 +77,23 @@ export async function openPetitionSupportCheckout(taskId, body, queryClient = nu
   return data.support;
 }
 
+function reloadPetition(queryClient, taskId) {
+  if (!queryClient) return;
+  TASK_QUERY_KEYS.forEach((queryKey) => queryClient.invalidateQueries({ queryKey }));
+  queryClient.invalidateQueries({ queryKey: ['petitionSupporters', String(taskId)] });
+}
+
+/**
+ * Google Play: apoya la petición con uno de los montos fijos (20, 50 o 100).
+ * Resuelve { status: 'confirmed' | 'pending' | 'cancelled' }; lanza el error del backend o de Google Play.
+ */
+export async function buyPetitionSupportWithPlay(taskId, tier, queryClient = null) {
+  const result = await buyWithPlay(() => api.post(`tasks/${taskId}/support/play/`, { tier }));
+  if (result?.data?.support_total) setPetitionSupportTotal(taskId, result.data.support_total);
+  if (result?.status === 'confirmed') reloadPetition(queryClient, taskId);
+  return result;
+}
+
 export function usePetitionSupportCheckout() {
   const queryClient = useQueryClient();
   const [isStarting, setIsStarting] = useState(false);
@@ -88,5 +107,10 @@ export function usePetitionSupportCheckout() {
     }
   }, [queryClient]);
 
-  return { startCheckout, isStarting };
+  const startPlayPurchase = useCallback(
+    (taskId, tier) => buyPetitionSupportWithPlay(taskId, tier, queryClient),
+    [queryClient],
+  );
+
+  return { startCheckout, startPlayPurchase, isStarting };
 }

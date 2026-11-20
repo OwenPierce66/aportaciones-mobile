@@ -8,10 +8,13 @@ import { Ionicons } from '@expo/vector-icons';
 import { usePetitionSupportCheckout } from '@hooks/usePetitionSupport';
 import { CURRENCIES, amountError, formatMoney, parseAmount, subscriptionErrorMessage } from '../utils/subscriptions';
 import SupportAmountFields from './SupportAmountFields';
+import PlayPurchaseSheet from './PlayPurchaseSheet';
+import { SUPPORT_TIERS, USES_PLAY_BILLING } from '../utils/playBilling';
 
 /**
  * Hoja para apoyar monetariamente una petición: un pago único (mínimo 10 MXN o
  * 1 USD) en Stripe Checkout. La puede usar quien creó la petición y cualquier otra persona.
+ * En Android se usa PlayPetitionSupportSheet (abajo).
  */
 const PetitionSupportSheet = ({ visible, onClose, task, isOwner = false }) => {
   const { startCheckout, isStarting } = usePetitionSupportCheckout();
@@ -116,4 +119,25 @@ const styles = StyleSheet.create({
   footnote: { fontSize: 11, color: '#999', textAlign: 'center', marginTop: 10 },
 });
 
-export default PetitionSupportSheet;
+/** Android: apoyo con uno de los montos fijos, pagado con Google Play. */
+const PlayPetitionSupportSheet = ({ visible, onClose, task, isOwner = false }) => {
+  const { startPlayPurchase } = usePetitionSupportCheckout();
+  return (
+    <PlayPurchaseSheet
+      visible={visible}
+      onClose={onClose}
+      icon="cash-outline"
+      title="Apoyar petición"
+      subtitle={`${task?.title ? `«${task.title}». ` : ''}${isOwner
+        ? 'Es tu petición: lo que aportes también suma al total recaudado.'
+        : 'Tu aporte se suma al total recaudado de la petición.'}`}
+      options={SUPPORT_TIERS.map(({ tier, product }) => ({ key: product, tier }))}
+      buttonLabel={(price) => `Apoyar con ${price}`}
+      footnote="El pago se hace con Google Play. No se repite: es un solo cobro."
+      onBuy={(option) => (task?.id ? startPlayPurchase(task.id, option.tier) : { status: 'cancelled' })}
+      doneMessage="Tu apoyo ya se sumó a la petición."
+    />
+  );
+};
+
+export default USES_PLAY_BILLING ? PlayPetitionSupportSheet : PetitionSupportSheet;

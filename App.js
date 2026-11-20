@@ -24,6 +24,7 @@ import { ToastProvider } from '@contexts/ToastContext';
 import { GlobalErrorContext } from './contexts/GlobalErrorContext';
 import * as SentryService from './sentry';
 import { usePushNotifications, registerForPush, unregisterForPush } from './hooks/usePushNotifications';
+import { reconcilePlayPurchases } from './utils/playStore';
 
 // Inicializar Sentry al arrancar el módulo (antes del primer render)
 SentryService.init();
@@ -504,6 +505,12 @@ usePushNotifications(navigationRef);
 
     return () => unsubscribe();
   }, []);
+
+  // Android: compras de Google Play que se cobraron pero no se terminaron (la app se cerró a la
+  // mitad, un pago en efectivo que tardó). Sin sesión no se pueden confirmar con el backend.
+  useEffect(() => {
+    if (state.userToken) reconcilePlayPurchases();
+  }, [state.userToken]);
 
   const refreshCurrentUser = useCallback(async () => {
     const response = await api.get('users/me/');

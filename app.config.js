@@ -70,6 +70,9 @@ module.exports = {
       ['expo-image-picker', { cameraPermission: false, microphonePermission: false }],
       'expo-secure-store',
       'expo-video',
+      // Cobro con Google Play (suscripciones, regalos y apoyos; ver utils/playStore.js). La
+      // tienda queda fija en Google Play (expo-iap también sabe de Amazon y Meta Horizon).
+      ['expo-iap', { android: { store: 'play' } }],
       // Mapa (menú lateral): solo se pide mientras se usa la app.
       [
         'expo-location',
