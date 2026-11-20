@@ -31,6 +31,8 @@ module.exports = {
     version:     '1.0.0',
     orientation: 'portrait',
     userInterfaceStyle: 'light',
+    // Ícono: la A roja dentro de un círculo rojo delgado, fondo blanco (fuentes .svg en assets/).
+    icon: './assets/icon.png',
     assetBundlePatterns: ['**/*'],
     // aportaciones://… abre la app; com.aportaciones.app:/… es donde vuelve el login de Google.
     scheme: ['aportaciones', 'com.aportaciones.app'],
@@ -40,6 +42,13 @@ module.exports = {
     },
     android: {
       package: 'com.aportaciones.app',
+      // Android recorta el ícono con la forma del teléfono (círculo, gota...): el símbolo va más
+      // chico para que quepa, y la versión de un color es para los íconos con tema (Android 13+).
+      adaptiveIcon: {
+        foregroundImage: './assets/adaptive-icon.png',
+        monochromeImage: './assets/adaptive-icon-monochrome.png',
+        backgroundColor: '#FFFFFF',
+      },
       // Play rechaza un AAB con un versionCode que ya subiste: súbelo en 1 en cada versión que
       // mandes a Play (y cambia `version` arriba, que es lo que ve el usuario).
       versionCode: 1,
@@ -56,11 +65,18 @@ module.exports = {
         'android.permission.SYSTEM_ALERT_WINDOW',
       ],
     },
-    web: {},
+    web: { favicon: './assets/favicon.png' },
 
     plugins: [
       // Lo que no sale de Expo y antes se escribía a mano en android/ (ver el archivo).
       './plugins/withAndroidEnv',
+      // Pantalla de inicio: el símbolo centrado sobre blanco.
+      [
+        'expo-splash-screen',
+        { image: './assets/splash-icon.png', imageWidth: 200, resizeMode: 'contain', backgroundColor: '#FFFFFF' },
+      ],
+      // Ícono de las notificaciones en la barra de estado: silueta blanca; el color es el de la app.
+      ['expo-notifications', { icon: './assets/notification-icon.png', color: '#E03131' }],
       // Sin minificar (R8) el release, como antes: minificado, WorkManager no arranca
       // ("Failed to create an instance of ... WorkDatabase") y la app se cierra al abrir.
       ['expo-build-properties', { android: { enableMinifyInReleaseBuilds: false } }],
