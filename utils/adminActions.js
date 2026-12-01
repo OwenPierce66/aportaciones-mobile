@@ -12,12 +12,12 @@ const errorMessage = (error) => {
     || 'Inténtalo de nuevo.';
 };
 
-const showError = (title, message) => {
+export const showError = (title, message) => {
   if (Platform.OS === 'web') window.alert(`${title}\n\n${message}`);
   else Alert.alert(title, message);
 };
 
-const confirmAction = (title, message, onConfirm, destructive = false) => {
+export const confirmAction = (title, message, onConfirm, destructive = false, label = 'Confirmar') => {
   // En web Alert.alert no muestra botones: se usa el confirm del navegador.
   if (Platform.OS === 'web') {
     if (window.confirm(`${title}\n\n${message}`)) onConfirm();
@@ -25,7 +25,7 @@ const confirmAction = (title, message, onConfirm, destructive = false) => {
   }
   Alert.alert(title, message, [
     { text: 'Cancelar', style: 'cancel' },
-    { text: 'Confirmar', style: destructive ? 'destructive' : 'default', onPress: onConfirm },
+    { text: label, style: destructive ? 'destructive' : 'default', onPress: onConfirm },
   ]);
 };
 

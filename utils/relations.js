@@ -12,6 +12,7 @@
 
 export const toRelationSets = (data) => ({
   me: data?.me ? String(data.me) : null,
+  blocked: new Set((data?.blocked || []).map(String)),
   following: new Set((data?.following || []).map(String)),
   favorites: new Set((data?.favorites || []).map(String)),
   pinned: new Set((data?.pinned || []).map(String)),

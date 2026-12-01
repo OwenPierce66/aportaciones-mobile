@@ -699,13 +699,14 @@ export function useTaskDetail(taskId) {
  * que la pantalla no necesita cambiar cómo lo consume; además se exponen
  * `fetchNextPage`, `hasNextPage`, `isFetchingNextPage` y `remaining`.
  */
-export function useTaskComments(taskId) {
+// `withAportacion`: solo las conversaciones donde alguien adjuntó una aportación.
+export function useTaskComments(taskId, { withAportacion = false } = {}) {
   const query = useInfiniteQuery({
-    queryKey: ['taskComments', taskId],
+    queryKey: ['taskComments', taskId, withAportacion ? 'aportacion' : 'all'],
     queryFn: async ({ pageParam = 0 }) => {
-      const res = await api.get(`tasks/${taskId}/comments/`, {
-        params: { offset: pageParam },
-      });
+      const params = { offset: pageParam };
+      if (withAportacion) params.with_aportacion = 1;
+      const res = await api.get(`tasks/${taskId}/comments/`, { params });
       // Tolerar un backend sin paginación (lista plana) como antes
       if (Array.isArray(res.data)) {
         return { count: res.data.length, next: null, previous: null, results: res.data };

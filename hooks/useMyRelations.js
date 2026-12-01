@@ -25,7 +25,12 @@ export const useMyRelations = () => {
   useEffect(() => {
     if (syncSubscribed) return;
     syncSubscribed = true;
-    subscribeRelationsChange(() => {
+    subscribeRelationsChange((url) => {
+      if (/\/block\/?$/.test(url || '')) {
+        // Al bloquear o desbloquear cambia lo que se ve en toda la app.
+        queryClient.invalidateQueries();
+        return;
+      }
       queryClient.invalidateQueries({ queryKey: MY_RELATIONS_KEY });
       // Contadores y botones del perfil (Seguir / favoritos / top 5).
       queryClient.invalidateQueries({ queryKey: ['profileSocial'] });
@@ -46,6 +51,7 @@ export const useMyRelations = () => {
   const taskSets = useMemo(() => (data ? toTaskSets(data) : null), [data]);
 
   const getState = useCallback((userId) => relationStateFor(relations, userId), [relations]);
+  const isBlocked = useCallback((userId) => Boolean(relations?.blocked.has(String(userId))), [relations]);
   const getTaskState = useCallback((taskId) => taskStateFor(taskSets, taskId), [taskSets]);
 
   const setStateLocally = useCallback((userId, nextState) => {
@@ -62,5 +68,5 @@ export const useMyRelations = () => {
     [queryClient],
   );
 
-  return { ready: !!relations, getState, setStateLocally, getTaskState, setTaskStateLocally, refresh };
+  return { ready: !!relations, getState, isBlocked, setStateLocally, getTaskState, setTaskStateLocally, refresh };
 };

@@ -12,6 +12,7 @@ import api from '@api';
 import { AuthContext } from '@app';
 import TasksScreen from '../../screens/TasksScreen';
 import { setViewAs } from '../../hooks/useViewAs';
+import { saveFeedStartMode } from '../../utils/feedStartMode';
 
 // El corazón de seguir junto a cada nombre (useMyRelations) necesita React Query; aquí no aplica.
 jest.mock('../../hooks/useMyRelations', () => ({
@@ -25,7 +26,7 @@ jest.mock('@react-native-community/slider', () => 'Slider');
 
 jest.mock('@api', () => ({
   __esModule: true,
-  default: { get: jest.fn(), post: jest.fn(), patch: jest.fn(), delete: jest.fn() },
+  default: { get: jest.fn(), post: jest.fn(), put: jest.fn(), patch: jest.fn(), delete: jest.fn() },
   getImageUrl: (path) => path || null,
 }));
 
@@ -281,4 +282,201 @@ it('si impulsar falla, el botón vuelve como estaba', async () => {
   expect(renderer.root.findAllByType(Ionicons).filter((child) => child.props.name === 'trending-up')).toHaveLength(0);
   expect(textsOf(renderer)).toContain('3');
   expect(global.alert).toHaveBeenCalledWith('No se pudo impulsar la publicación. Inténtalo de nuevo.');
+});
+
+describe('con qué empieza el Inicio (se elige en el menú de 3 puntos del perfil)', () => {
+  const mockFeedPrefs = (prefs) => {
+    api.get.mockImplementation((url) => Promise.resolve({ data: url === 'feed-topics/' ? prefs : [] }));
+  };
+  const lastFilters = () => mockTasksFilters.mock.calls[mockTasksFilters.mock.calls.length - 1][0];
+
+  const AsyncStorage = require('@react-native-async-storage/async-storage');
+  beforeEach(async () => {
+    mockTasksFilters.mockClear();
+    await AsyncStorage.clear();
+  });
+
+  it('en General muestra todo', async () => {
+    mockFeedPrefs({ topics: ['Salud'], start_mode: 'general' });
+    await renderFeed({ id: 'yo' });
+    await act(async () => {});
+    expect(lastFilters().my_topics).toBeUndefined();
+  });
+
+  it('en Mis temas arranca filtrado por mis temas', async () => {
+    mockFeedPrefs({ topics: ['Salud'], start_mode: 'temas' });
+    await renderFeed({ id: 'yo' });
+    await act(async () => {});
+    expect(lastFilters()).toEqual(expect.objectContaining({ my_topics: true }));
+  });
+
+  it('en Mis temas sin temas elegidos se queda en General', async () => {
+    mockFeedPrefs({ topics: [], start_mode: 'temas' });
+    await renderFeed({ id: 'yo' });
+    await act(async () => {});
+    expect(lastFilters().my_topics).toBeUndefined();
+  });
+
+  it('ya no recuerda el modo del filtro de la vez pasada', async () => {
+    await AsyncStorage.setItem('homeFeedMode.v2', 'temas');
+    mockFeedPrefs({ topics: ['Salud'], start_mode: 'general' });
+    await renderFeed({ id: 'yo' });
+    await act(async () => {});
+    expect(lastFilters().my_topics).toBeUndefined();
+  });
+
+  it('arranca con lo que recuerda el dispositivo sin esperar al servidor', async () => {
+    await AsyncStorage.setItem('homeFeedStart.v1', JSON.stringify({ startMode: 'temas', topics: ['Salud'] }));
+    api.get.mockImplementation((url) => (url === 'feed-topics/' ? new Promise(() => {}) : Promise.resolve({ data: [] })));
+    await renderFeed({ id: 'yo' });
+    await act(async () => {});
+    expect(lastFilters()).toEqual(expect.objectContaining({ my_topics: true }));
+  });
+
+  it('si en otro dispositivo se cambió, manda el servidor y se recuerda', async () => {
+    await AsyncStorage.setItem('homeFeedStart.v1', JSON.stringify({ startMode: 'temas', topics: ['Salud'] }));
+    mockFeedPrefs({ topics: ['Salud'], start_mode: 'general' });
+    await renderFeed({ id: 'yo' });
+    await act(async () => {});
+    expect(lastFilters().my_topics).toBeUndefined();
+    expect(JSON.parse(await AsyncStorage.getItem('homeFeedStart.v1'))).toEqual({ startMode: 'general', topics: ['Salud'] });
+  });
+
+  it('al cambiarlo desde el perfil, el Inicio abierto se pasa a ese modo', async () => {
+    mockFeedPrefs({ topics: ['Salud'], start_mode: 'general' });
+    await renderFeed({ id: 'yo' });
+    await act(async () => {});
+    api.put.mockResolvedValueOnce({ data: { topics: ['Salud'], start_mode: 'temas' } });
+    await act(async () => { await saveFeedStartMode('temas'); });
+    expect(api.put).toHaveBeenCalledWith('feed-topics/', { start_mode: 'temas' });
+    expect(lastFilters()).toEqual(expect.objectContaining({ my_topics: true }));
+
+    api.put.mockResolvedValueOnce({ data: { topics: ['Salud'], start_mode: 'general' } });
+    await act(async () => { await saveFeedStartMode('general'); });
+    expect(lastFilters().my_topics).toBeUndefined();
+  });
+});
+
+describe('Mis temas a la vista en el Inicio', () => {
+  const AsyncStorage = require('@react-native-async-storage/async-storage');
+  const mockFeedPrefs = (prefs) => {
+    api.get.mockImplementation((url) => Promise.resolve({ data: url === 'feed-topics/' ? prefs : [] }));
+  };
+  const lastFilters = () => mockTasksFilters.mock.calls[mockTasksFilters.mock.calls.length - 1][0];
+  // El botón con ese texto (el más profundo): CONSEJOS… arriba o una categoría.
+  const button = (renderer, label) => renderer.root.findAll((node) => (
+    node.props.onPress && node.findAll((child) => child.type === Text && child.props.children === label).length > 0
+  )).pop();
+  const isSelected = (renderer, label) => Boolean(button(renderer, label)?.props.accessibilityState?.selected);
+  const press = async (renderer, label) => {
+    const target = button(renderer, label);
+    if (!target) throw new Error(`No hay "${label}"`);
+    await act(async () => { target.props.onPress(); });
+  };
+  const filterModal = (renderer) => renderer.root.findAll((node) => (
+    typeof node.props.onApply === 'function' && 'showFeedMode' in node.props
+  ))[0];
+  const applyFilter = async (renderer, filters) => {
+    await act(async () => { filterModal(renderer).props.onApply({ category: '', status: '', ...filters }); });
+    await act(async () => {});
+  };
+
+  beforeEach(async () => {
+    mockTasksFilters.mockClear();
+    api.put.mockReset();
+    await AsyncStorage.clear();
+  });
+
+  it('al cargar con Mis temas, tus temas salen elegidos en su lugar de siempre', async () => {
+    mockFeedPrefs({ topics: ['Salud', 'Consejos'], start_mode: 'temas' });
+    const renderer = await renderFeed({ id: 'yo' });
+    await act(async () => {});
+    expect(lastFilters()).toEqual(expect.objectContaining({ my_topics: true }));
+    expect(lastFilters().topics).toBeUndefined();
+    expect(isSelected(renderer, 'CONSEJOS')).toBe(true);
+    expect(isSelected(renderer, 'Salud')).toBe(true);
+    expect(isSelected(renderer, 'PETICIONES')).toBe(false);
+    // Nada nuevo en la fila: ni "Mis temas" ni lápiz.
+    expect(textsOf(renderer)).not.toContain('Mis temas');
+  });
+
+  it('en General no salen elegidos', async () => {
+    mockFeedPrefs({ topics: ['Salud', 'Consejos'], start_mode: 'general' });
+    const renderer = await renderFeed({ id: 'yo' });
+    await act(async () => {});
+    expect(isSelected(renderer, 'CONSEJOS')).toBe(false);
+    expect(button(renderer, 'Salud')).toBeUndefined(); // sin Mis temas no se agrega a la fila
+  });
+
+  it('tocar uno de mis temas lo quita (salen los que quedan) y otra vez lo pone', async () => {
+    mockFeedPrefs({ topics: ['Salud', 'Consejos'], start_mode: 'temas' });
+    const renderer = await renderFeed({ id: 'yo' });
+    await act(async () => {});
+
+    await press(renderer, 'Salud');
+    expect(isSelected(renderer, 'Salud')).toBe(false);
+    expect(lastFilters()).toEqual(expect.objectContaining({ my_topics: true, topics: JSON.stringify(['Consejos']) }));
+
+    await press(renderer, 'Salud');
+    expect(isSelected(renderer, 'Salud')).toBe(true);
+    expect(lastFilters().topics).toBeUndefined();
+
+    // Quitar todos: se ve todo, como al quitar a mano lo elegido.
+    await press(renderer, 'CONSEJOS');
+    expect(lastFilters()).toEqual(expect.objectContaining({ topics: JSON.stringify(['Salud']) }));
+    await press(renderer, 'Salud');
+    expect(lastFilters().my_topics).toBeUndefined();
+    expect(isSelected(renderer, 'CONSEJOS')).toBe(false);
+  });
+
+  it('elegir un tema que no es mío lo muestra como siempre; al quitarlo vuelven mis temas', async () => {
+    mockFeedPrefs({ topics: ['Salud', 'Consejos'], start_mode: 'temas' });
+    const renderer = await renderFeed({ id: 'yo' });
+    await act(async () => {});
+
+    await press(renderer, 'PETICIONES');
+    expect(lastFilters()).toEqual(expect.objectContaining({ pch: 'peticiones' }));
+    expect(lastFilters().my_topics).toBeUndefined();
+    expect(isSelected(renderer, 'PETICIONES')).toBe(true);
+    expect(isSelected(renderer, 'CONSEJOS')).toBe(false);
+
+    await press(renderer, 'PETICIONES');
+    expect(lastFilters()).toEqual(expect.objectContaining({ my_topics: true }));
+    expect(isSelected(renderer, 'CONSEJOS')).toBe(true);
+  });
+
+  it('elegir Mis temas o Todo en el filtro se guarda; Siguiendo no', async () => {
+    mockFeedPrefs({ topics: ['Salud'], start_mode: 'general' });
+    const renderer = await renderFeed({ id: 'yo' });
+    await act(async () => {});
+
+    api.put.mockResolvedValueOnce({ data: { topics: ['Salud'], start_mode: 'temas' } });
+    await applyFilter(renderer, { my_topics: true, followed_users_only: false });
+    expect(api.put).toHaveBeenLastCalledWith('feed-topics/', { start_mode: 'temas' });
+    expect(lastFilters()).toEqual(expect.objectContaining({ my_topics: true }));
+
+    await applyFilter(renderer, { my_topics: false, followed_users_only: true });
+    expect(api.put).toHaveBeenCalledTimes(1);
+    expect(lastFilters()).toEqual(expect.objectContaining({ followed_users_only: true }));
+    expect(lastFilters().my_topics).toBeUndefined();
+
+    api.put.mockResolvedValueOnce({ data: { topics: ['Salud'], start_mode: 'general' } });
+    await applyFilter(renderer, { my_topics: false, followed_users_only: false });
+    expect(api.put).toHaveBeenLastCalledWith('feed-topics/', { start_mode: 'general' });
+    expect(lastFilters().my_topics).toBeUndefined();
+  });
+
+  it('elegir Mis temas en el filtro estando en un tema lo quita para verlos', async () => {
+    mockFeedPrefs({ topics: ['Salud'], start_mode: 'general' });
+    const renderer = await renderFeed({ id: 'yo' });
+    await act(async () => {});
+    await press(renderer, 'CONSEJOS');
+    expect(lastFilters()).toEqual(expect.objectContaining({ pch: 'consejos' }));
+
+    api.put.mockResolvedValueOnce({ data: { topics: ['Salud'], start_mode: 'temas' } });
+    await applyFilter(renderer, { my_topics: true, followed_users_only: false });
+    expect(lastFilters()).toEqual(expect.objectContaining({ my_topics: true }));
+    expect(lastFilters().pch).toBeFalsy();
+    expect(isSelected(renderer, 'Salud')).toBe(true);
+  });
 });

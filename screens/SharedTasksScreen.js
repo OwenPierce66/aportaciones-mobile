@@ -128,7 +128,6 @@ const SharedTasksScreen = ({ navigation }) => {
     if (!userObj) return fallbackName;
     if (userObj.first_name) return `${userObj.first_name} ${userObj.last_name || ''}`.trim();
     if (userObj.username)   return userObj.username;
-    if (userObj.email)      return userObj.email.split('@')[0];
     return fallbackName;
   };
 

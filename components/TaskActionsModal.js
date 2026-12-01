@@ -6,13 +6,17 @@ import { Ionicons } from '@expo/vector-icons';
 import { getActionTaskInfo } from '@hooks/useTaskActions';
 import { useMe } from '@hooks/useApi';
 import { useDownloadTask } from '@hooks/useDownloadTask';
+import { QueryClientContext } from '@tanstack/react-query';
 import { setAccountActive, setAccountRole } from '../utils/adminActions';
+import { blockPerson } from '../utils/blockActions';
+import { canToggleTaskVisibility, setTaskHidden } from '../utils/taskVisibility';
 import PetitionSupportSheet from './PetitionSupportSheet';
 import { useMyRelations } from '../hooks/useMyRelations';
 import useProfileActions from '../hooks/useProfileActions';
 import { taskCategories } from '../utils/relations';
 import { subItemTitle } from '../utils/aportaciones';
 import TaskStatsSheet from './TaskStatsSheet';
+import { ReportContentModal } from './ReportContentButton';
 import { shareExternally, taskShareLink } from '../utils/externalShare';
 import CollectionPickerSheet from './CollectionPickerSheet';
 
@@ -50,7 +54,11 @@ async function shareToStory(task, item) {
  *
  * actionTask: tarea normal, o compartida marcada con `isSharedTask: true`.
  * handlers: { pinFavorite(kind), viewShares (opcional), directMessage, goToForum, toggleFollow, toggleProfileFavorite,
- *             edit, delete, approvePodcast, toggleVerified, toggleRecommended, toggleAppLike (opcional, staff) }
+ *             edit, delete, approvePodcast, toggleVerified, toggleRecommended, toggleAppLike (opcional, staff),
+ *             visibilityChanged(task) (opcional: la tarea se ocultó o se publicó desde este menú),
+ *             authorBlocked() (opcional: se bloqueó a su autor y ya no se puede ver) }
+ * Reportar (la publicación o la compartida) y bloquear a la persona los resuelve el propio menú.
+ * "Ocultar / Publicar" (dueño o admin) lo resuelve el propio menú.
  * Hacer o quitar staff / admin al autor lo resuelve el propio menú (solo superadmin).
  * Guardar / favoritos / top 5 (general y por categoría) / "solo para mí" de la tarea los resuelve el
  * propio menú con el estado compartido de `useMyRelations`.
@@ -75,6 +83,8 @@ const TaskActionsModal = ({
   const { downloadTask, isDownloading } = useDownloadTask();
   // La hoja de apoyo vive fuera del menú: el menú se cierra y la hoja se queda con la petición elegida.
   const [supportTask, setSupportTask] = useState(null);
+  // El reporte también: { targetType, targetId }.
+  const [reportTarget, setReportTarget] = useState(null);
   // Estadísticas de la publicación: también viven fuera del menú.
   const [statsTaskId, setStatsTaskId] = useState(null);
   // Colecciones (álbumes de guardados) donde va esta publicación.
@@ -174,6 +184,21 @@ const TaskActionsModal = ({
     String(sourceTask?.pch || '').trim().toLowerCase()
   );
   const isModeratable = isPodcast || isPetition;
+  // Ocultar / Publicar: el dueño, o un admin como moderación (el autor ya no puede publicarla).
+  // Sin exigir proveedor (las pruebas montan el menú solo): si no hay, no se refresca nada.
+  const queryClient = React.useContext(QueryClientContext);
+  const showVisibility = canToggleTaskVisibility(sourceTask, { isOwner, isAdmin, isShared });
+  const isHiddenTask = Boolean(sourceTask?.is_hidden);
+  const lockedByAdmin = isHiddenTask && Boolean(sourceTask?.hidden_by_admin) && !isAdmin;
+  const toggleVisibility = () => {
+    const target = sourceTask;
+    onClose?.();
+    setTaskHidden(target, !isHiddenTask, { isOwner }, (updated) => {
+      handlers.visibilityChanged?.(updated);
+      ['tasks', 'task', 'taskDetail', 'myTasks', 'profileTasks', 'favoritesFeed', 'reels', 'sharedTasks']
+        .forEach((key) => queryClient?.invalidateQueries({ queryKey: [key] }));
+    });
+  };
   const isApproved = categories.some((category) =>
     ['aprobada', 'aprobadas', 'aprovada', 'aprovadas'].includes(category)
   );
@@ -349,6 +374,31 @@ const TaskActionsModal = ({
                     <Ionicons name={isProfilePinned ? 'pin' : 'pin-outline'} size={20} color="#845ef7" />
                     <Text style={styles.actionText}>{isProfilePinned ? 'Quitar perfil del top 5' : 'Anclar perfil en top 5'}</Text>
                   </TouchableOpacity>
+                  {actionTask?.id && !isOwner ? (
+                    <TouchableOpacity
+                      style={styles.actionOption}
+                      onPress={() => {
+                        setReportTarget({ targetType: isShared ? 'shared_task' : 'task', targetId: actionTask.id });
+                        onClose?.();
+                      }}
+                      accessibilityLabel="Reportar"
+                    >
+                      <Ionicons name="flag-outline" size={20} color="#555" />
+                      <Text style={styles.actionText}>Reportar</Text>
+                    </TouchableOpacity>
+                  ) : null}
+                  {targetUser?.id ? (
+                    <TouchableOpacity
+                      style={[styles.actionOption, styles.actionOptionDelete]}
+                      onPress={() => { onClose?.(); blockPerson(targetUser, () => handlers.authorBlocked?.()); }}
+                      accessibilityLabel={`Bloquear a @${targetUser?.username || 'usuario'}`}
+                    >
+                      <Ionicons name="ban-outline" size={20} color="#ff6b6b" />
+                      <Text style={[styles.actionText, { color: '#ff6b6b', fontWeight: 'bold' }]}>
+                        {`Bloquear a @${targetUser?.username || 'usuario'}`}
+                      </Text>
+                    </TouchableOpacity>
+                  ) : null}
                 </>
               )}
 
@@ -362,6 +412,22 @@ const TaskActionsModal = ({
                   )}
                 </>
               )}
+
+              {showVisibility ? (
+                lockedByAdmin ? (
+                  <View style={styles.actionOption} accessibilityLabel="Oculta por un administrador">
+                    <Ionicons name="eye-off-outline" size={20} color="#adb5bd" />
+                    <Text style={[styles.actionText, { color: '#868e96' }]}>Oculta por un administrador</Text>
+                  </View>
+                ) : (
+                  <TouchableOpacity style={styles.actionOption} onPress={toggleVisibility}>
+                    <Ionicons name={isHiddenTask ? 'eye-outline' : 'eye-off-outline'} size={20} color="#845ef7" />
+                    <Text style={styles.actionText}>
+                      {isHiddenTask ? 'Publicar' : isOwner ? 'Ocultar publicación' : 'Ocultar publicación (admin)'}
+                    </Text>
+                  </TouchableOpacity>
+                )
+              ) : null}
 
               {(isOwner || isAdmin) && (
                 <TouchableOpacity style={[styles.actionOption, styles.actionOptionDelete]} onPress={handlers.delete}>
@@ -450,6 +516,14 @@ const TaskActionsModal = ({
         </View>
       </TouchableOpacity>
     </Modal>
+    {reportTarget ? (
+      <ReportContentModal
+        visible
+        onClose={() => setReportTarget(null)}
+        targetType={reportTarget.targetType}
+        targetId={reportTarget.targetId}
+      />
+    ) : null}
     {statsTaskId ? (
       <TaskStatsSheet visible taskId={statsTaskId} onClose={() => setStatsTaskId(null)} />
     ) : null}

@@ -32,6 +32,7 @@ import TaskActionsModal from '../components/TaskActionsModal';
 import useTaskActions from '../hooks/useTaskActions';
 import StoryUploadModal from '../components/StoryUploadModal';
 import { STORY_WINDOW_MS, cleanVal, parseCreatedAtMs, getStoryMedia } from '../utils/storyWindow';
+import { getLastTab } from '../utils/lastTab';
 import { markStorySeen } from '../hooks/useStoryRing';
 
 const { width: windowWidth, height: windowHeight } = Dimensions.get('window');
@@ -328,6 +329,16 @@ const Stories24hScreen = ({ route }) => {
     setActiveStoryIndex(0);
   }, [clearStoryTimers]);
 
+  // Pestaña a la que se regresa al terminar o cerrar una historia abierta desde otra parte
+  // de la app (null = se abrió desde esta lista y se queda aquí).
+  const returnTabRef = useRef(null);
+  const finishViewer = useCallback(() => {
+    const target = returnTabRef.current;
+    returnTabRef.current = null;
+    closeViewer();
+    if (target) navigation.navigate(target);
+  }, [closeViewer, navigation]);
+
   const showSharedStorySourcePrompt = useCallback((event) => {
     event?.stopPropagation?.();
     if (!originalTaskId) return;
@@ -369,6 +380,7 @@ const Stories24hScreen = ({ route }) => {
 
   const openViewerFor = useCallback((userIndex) => {
     if (userIndex < 0 || userIndex >= storyUsers.length) return;
+    returnTabRef.current = null;
     clearStoryTimers();
     setActiveUserIndex(userIndex);
     setActiveStoryIndex(0);
@@ -395,6 +407,7 @@ const Stories24hScreen = ({ route }) => {
     );
 
     clearStoryTimers();
+    returnTabRef.current = getLastTab();
     setActiveUserIndex(targetUserIndex);
     setActiveStoryIndex(Math.max(0, targetStoryIndex));
     setPaused(false);
@@ -439,8 +452,8 @@ const Stories24hScreen = ({ route }) => {
       return;
     }
     const moved = goNextUser();
-    if (!moved) closeViewer();
-  }, [activeUser, activeStoryIndex, goNextUser, closeViewer, activeUserIndex, activeStory?.id]);
+    if (!moved) finishViewer();
+  }, [activeUser, activeStoryIndex, goNextUser, finishViewer, activeUserIndex, activeStory?.id]);
 
   const prevStory = useCallback(() => {
     if (!activeUser) return;
@@ -451,8 +464,8 @@ const Stories24hScreen = ({ route }) => {
       return;
     }
     const moved = goPrevUser();
-    if (!moved) closeViewer();
-  }, [activeUser, activeStoryIndex, goPrevUser, closeViewer]);
+    if (!moved) finishViewer();
+  }, [activeUser, activeStoryIndex, goPrevUser, finishViewer]);
 
   useEffect(() => {
     clearStoryTimers();
@@ -508,7 +521,7 @@ const Stories24hScreen = ({ route }) => {
     if (!viewerOpen) return;
 
     if (storyUsers.length === 0) {
-      closeViewer();
+      finishViewer();
       return;
     }
 
@@ -525,7 +538,7 @@ const Stories24hScreen = ({ route }) => {
         setActiveUserIndex((prev) => Math.min(prev + 1, storyUsers.length - 1));
         setActiveStoryIndex(0);
       } else {
-        closeViewer();
+        finishViewer();
       }
       return;
     }
@@ -534,7 +547,7 @@ const Stories24hScreen = ({ route }) => {
       const fixedStoryIndex = Math.max(0, currentStories.length - 1);
       setActiveStoryIndex(fixedStoryIndex);
     }
-  }, [viewerOpen, storyUsers, activeUserIndex, activeStoryIndex, closeViewer]);
+  }, [viewerOpen, storyUsers, activeUserIndex, activeStoryIndex, finishViewer]);
 
   useEffect(() => {
     if (!viewerOpen) return;
@@ -658,7 +671,11 @@ const Stories24hScreen = ({ route }) => {
     refresh: () => storiesQueryRef.current?.refetch?.(),
     onShare: (a) => openShareModal(a?.id),
     onDeleted: () => {
-      closeViewer();
+      finishViewer();
+      storiesQueryRef.current?.refetch?.();
+    },
+    onAuthorBlocked: () => {
+      finishViewer();
       storiesQueryRef.current?.refetch?.();
     },
   });
@@ -893,7 +910,7 @@ const Stories24hScreen = ({ route }) => {
         </View>
       ) : null}
 
-      <Modal visible={viewerOpen} animationType="fade" onRequestClose={closeViewer}>
+      <Modal visible={viewerOpen} animationType="fade" onRequestClose={finishViewer}>
         <View style={styles.viewerRoot}>
           {activeStory && activeMedia ? (
             <>
@@ -911,7 +928,7 @@ const Stories24hScreen = ({ route }) => {
               </View>
 
               <View style={styles.viewerHeader}>
-                <TouchableOpacity style={styles.headerBtn} onPress={closeViewer}>
+                <TouchableOpacity style={styles.headerBtn} onPress={finishViewer}>
                   <Ionicons name="close" size={24} color="#fff" />
                 </TouchableOpacity>
                 <View style={styles.viewerUserMeta}>

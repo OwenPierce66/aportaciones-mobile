@@ -1,6 +1,8 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { View, Text, StyleSheet, TouchableOpacity, ScrollView } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { Ionicons } from '@expo/vector-icons';
+import { sameStatus } from '../utils/petitionStatus';
 
 const DEFAULT_SUBTHEMES = {
   programacion: ['React', 'Python', 'Node.js', 'Django', 'React Native', 'JavaScript', 'Frontend', 'Backend'],
@@ -21,11 +23,36 @@ const keyFor = value => normalize(value).toLowerCase();
 // infinito de renders ("Maximum update depth exceeded").
 const EMPTY_PATH = [];
 
-const CategoryHierarchy = ({ categories, availableCategories, onSelect, onRemoveCategory, selectedStatus = '', onStatusSelect, showDescendants = false, selectedCategoryPath = EMPTY_PATH, deselectable = false, containerStyle, showStatuses = true, rootTrailing = null }) => {
+// `leadingStatuses`: estados que van antes que cualquier tema en la primera fila (en PETICIONES:
+// Aprobadas / En proceso). Se combinan con el tema elegido; tocar el elegido lo quita.
+// `myTopics` ({ keys, activeKeys, onToggle }): "Mis temas" del Inicio. Esas categorías de la primera
+// fila se ven elegidas (`activeKeys`), igual que si la persona las hubiera tocado, en su lugar de
+// siempre; tocar una la quita o la vuelve a poner (`onToggle`).
+const CategoryHierarchy = ({ categories, availableCategories, onSelect, onRemoveCategory, selectedStatus = '', onStatusSelect, showDescendants = false, selectedCategoryPath = EMPTY_PATH, deselectable = false, containerStyle, showStatuses = true, rootTrailing = null, leadingStatuses = null, myTopics = null }) => {
+  const hasLeadingStatuses = Array.isArray(leadingStatuses) && leadingStatuses.length > 0;
+  const myTopicKeys = useMemo(() => new Set((myTopics?.keys || []).map(keyFor)), [myTopics?.keys]);
+  const activeTopicKeys = useMemo(() => new Set((myTopics?.activeKeys || []).map(keyFor)), [myTopics?.activeKeys]);
+  const activeTopicsSignature = [...activeTopicKeys].sort().join('|');
+  // Con estados al principio o mis temas marcados, la primera fila no salta al final.
+  const hasLeading = hasLeadingStatuses || activeTopicKeys.size > 0;
   const [tree, setTree] = useState(DEFAULT_SUBTHEMES);
   const [selectedPath, setSelectedPath] = useState([]);
   const [collapsedLevels, setCollapsedLevels] = useState(new Set());
   const levelScrollRefs = useRef(new Map());
+  const hasLeadingRef = useRef(hasLeading);
+  hasLeadingRef.current = hasLeading;
+  // Dónde quedó cada categoría de la primera fila, para llevar la fila hasta mis temas marcados.
+  const rootChipX = useRef(new Map());
+  const activeTopicKeysRef = useRef(activeTopicKeys);
+  activeTopicKeysRef.current = activeTopicKeys;
+  const pendingTopicsScroll = useRef(false);
+  const scrollToMarkedTopics = () => {
+    const xs = [...activeTopicKeysRef.current].map(key => rootChipX.current.get(key)).filter(x => x != null);
+    if (!xs.length) return false;
+    pendingTopicsScroll.current = false;
+    levelScrollRefs.current.get(0)?.scrollTo({ x: Math.max(0, Math.min(...xs) - 16), animated: false });
+    return true;
+  };
 
   const source = categories || availableCategories || [];
 
@@ -37,9 +64,27 @@ const CategoryHierarchy = ({ categories, availableCategories, onSelect, onRemove
       ));
     }
     requestAnimationFrame(() => {
-      levelScrollRefs.current.forEach(scrollView => scrollView?.scrollToEnd({ animated: false }));
+      levelScrollRefs.current.forEach((scrollView, level) => {
+        // Con estados o mis temas marcados la primera fila se queda donde el usuario la dejó.
+        if (level === 0 && hasLeadingRef.current) return;
+        scrollView?.scrollToEnd({ animated: false });
+      });
     });
   }, [selectedCategoryPath]);
+
+  // Al entrar a PETICIONES la fila empieza por los estados.
+  useEffect(() => {
+    if (!hasLeadingStatuses) return;
+    requestAnimationFrame(() => levelScrollRefs.current.get(0)?.scrollTo({ x: 0, animated: false }));
+  }, [hasLeadingStatuses]);
+
+  // Con mis temas marcados, la fila se mueve hasta el primero (si aún no se midió, al medirse).
+  useEffect(() => {
+    if (!activeTopicsSignature || hasLeadingStatuses) return;
+    pendingTopicsScroll.current = true;
+    requestAnimationFrame(scrollToMarkedTopics);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeTopicsSignature, hasLeadingStatuses]);
 
   // Si el backend manda objetos con `parent`, la jerarquía viene de la base de datos.
   const nodes = useMemo(() => (
@@ -97,8 +142,9 @@ const CategoryHierarchy = ({ categories, availableCategories, onSelect, onRemove
       const children = childrenByParent.get(node?.id == null ? null : String(node.id)) || [];
       if (keyFor(node?.name) === 'grabar podcast') {
         const realChildren = children.filter(child => !['procesando', 'aprobada', 'aprobadas', 'aprovada', 'aprovadas'].includes(keyFor(child.name)));
-        // Donde no hay estados (p. ej. el foro) solo se ven sus subtemas.
-        if (!showStatuses) return realChildren;
+        // Donde no hay estados (p. ej. el foro) solo se ven sus subtemas; en PETICIONES los
+        // estados ya están al principio de la fila.
+        if (!showStatuses || hasLeadingStatuses) return realChildren;
         return [
           ...realChildren,
           { id: 'podcast-status-processing', name: 'Procesando', virtualStatus: 'Procesando' },
@@ -161,8 +207,30 @@ const CategoryHierarchy = ({ categories, availableCategories, onSelect, onRemove
     setSelectedPath(nextPath);
   };
 
+  const renderLeadingStatuses = () => leadingStatuses.map(status => {
+    const active = sameStatus(selectedStatus, status.value);
+    return (
+      <TouchableOpacity
+        key={`status-${status.value}`}
+        onPress={() => onStatusSelect?.(active ? '' : status.value)}
+        style={[
+          styles.badge, styles.statusBadge, { borderColor: status.color },
+          active && { backgroundColor: status.color },
+        ]}
+        accessibilityRole="button"
+        accessibilityState={{ selected: active }}
+      >
+        <Ionicons name={status.icon} size={15} color={active ? '#fff' : status.color} />
+        <Text style={[styles.badgeText, styles.statusText, { color: active ? '#fff' : status.color }]}>
+          {status.label}
+        </Text>
+      </TouchableOpacity>
+    );
+  });
+
   const renderLevel = (values, level, parentKey) => {
-    if (!values.length) return null;
+    const withStatuses = level === 0 && hasLeadingStatuses;
+    if (!values.length && !withStatuses) return null;
     const selectedValue = keyFor(selectedPath[level]);
     const selectedItem = values.find(value => keyFor(labelOf(value)) === selectedValue);
     const visibleChildren = selectedItem && !collapsedLevels.has(level)
@@ -178,23 +246,40 @@ const CategoryHierarchy = ({ categories, availableCategories, onSelect, onRemove
           keyboardShouldPersistTaps="handled"
           ref={scrollView => levelScrollRefs.current.set(level, scrollView)}
         >
+          {withStatuses ? renderLeadingStatuses() : null}
+          {withStatuses && values.length ? <View style={styles.statusDivider} /> : null}
           {values.map(value => {
             const label = labelOf(value);
-            const isSelected = selectedValue === keyFor(label);
+            const isMyTopic = level === 0 && myTopicKeys.has(keyFor(label));
+            const isSelected = selectedValue === keyFor(label) || (isMyTopic && activeTopicKeys.has(keyFor(label)));
             const isStatus = Boolean(value?.virtualStatus);
             const isStatusSelected = isStatus &&
               keyFor(selectedStatus) === keyFor(value.virtualStatus);
             const isRemovable = Boolean(value?.isSearchCategory);
             return (
-              <View key={`${parentKey}-${value?.id ?? keyFor(label)}`} style={styles.badgeGroup}>
+              <View
+                key={`${parentKey}-${value?.id ?? keyFor(label)}`}
+                style={styles.badgeGroup}
+                onLayout={level === 0 ? (event) => {
+                  rootChipX.current.set(keyFor(label), event.nativeEvent.layout.x);
+                  if (pendingTopicsScroll.current && activeTopicKeysRef.current.has(keyFor(label))) scrollToMarkedTopics();
+                } : undefined}
+              >
                 <TouchableOpacity
                   onPress={() => {
                     if (isStatus) {
-                      onStatusSelect?.(value.virtualStatus);
+                      onStatusSelect?.(isStatusSelected ? '' : value.virtualStatus);
+                      return;
+                    }
+                    // Mientras se ven mis temas, los míos se quitan y se ponen de uno en uno.
+                    if (isMyTopic && myTopics?.onToggle) {
+                      myTopics.onToggle(label);
                       return;
                     }
                     handleSelect(value, level);
                   }}
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: Boolean(isSelected || isStatusSelected) }}
                   style={[styles.badge, level === 0 ? styles.rootBadge : styles.childBadge, (isSelected || isStatusSelected) && styles.selectedBadge, (isSelected || isStatusSelected) && deselectable && styles.selectedBadgeDark, isRemovable && styles.removableBadge]}
                 >
                   <Text style={[styles.badgeText, level === 0 ? styles.rootText : styles.childText, (isSelected || isStatusSelected) && styles.selectedText]}>
@@ -224,7 +309,7 @@ const CategoryHierarchy = ({ categories, availableCategories, onSelect, onRemove
   };
 
   const topLevel = roots.length ? roots : (treeMode ? nodes : selected);
-  if (!topLevel.length) return null;
+  if (!topLevel.length && !hasLeading) return null;
 
   return (
     <View style={[styles.container, containerStyle]}>
@@ -250,6 +335,9 @@ const styles = StyleSheet.create({
   rootText: { color: '#666' },
   childText: { color: '#666' },
   selectedText: { color: '#fff' },
+  statusBadge: { flexDirection: 'row', alignItems: 'center', gap: 5, backgroundColor: '#fff', borderWidth: 1.5 },
+  statusText: { fontWeight: '700' },
+  statusDivider: { width: 1, alignSelf: 'stretch', marginVertical: 6, backgroundColor: '#dee2e6' },
 });
 
 export default CategoryHierarchy;

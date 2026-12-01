@@ -44,7 +44,7 @@ beforeEach(() => {
 });
 afterEach(() => jest.useRealTimers());
 
-it('al escribir @ sugiere personas con su correo y su nombre, y completa la mención', async () => {
+it('al escribir @ sugiere personas con su nombre (nunca su correo), y completa la mención', async () => {
   api.get.mockResolvedValue({ data: { profiles: [
     { id: 1, username: 'ana.lu', email: 'ana.luna@gmail.com', first_name: 'Ana', last_name: 'Luna' },
     { id: 2, username: 'andres' },
@@ -56,7 +56,8 @@ it('al escribir @ sugiere personas con su correo y su nombre, y completa la menc
 
   await typeAt(renderer, 'Gracias @an');
   expect(api.get).toHaveBeenLastCalledWith('search/directory/', { params: { q: 'an', scope: 'profiles' } });
-  expect(labels(renderer)).toEqual(expect.arrayContaining(['@ana.lu', 'ana.luna@gmail.com', 'Ana Luna', '@andres']));
+  expect(labels(renderer)).toEqual(expect.arrayContaining(['@ana.lu', 'Ana Luna', '@andres']));
+  expect(labels(renderer)).not.toContain('ana.luna@gmail.com');
   // A quien no tiene usuario no se le puede mencionar.
   expect(labels(renderer)).not.toContain('Sin usuario');
 

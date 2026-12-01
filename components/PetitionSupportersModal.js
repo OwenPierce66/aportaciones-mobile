@@ -1,17 +1,20 @@
-import React, { useEffect } from 'react';
-import { View, Text, FlatList, TouchableOpacity, StyleSheet, ActivityIndicator, Platform } from 'react-native';
+import React, { useEffect, useState } from 'react';
+import { View, Text, FlatList, TouchableOpacity, StyleSheet, ActivityIndicator } from 'react-native';
 import Modal from './Modal';
 import { Ionicons } from '@expo/vector-icons';
-import { Image } from 'expo-image';
 import { useQuery } from '@tanstack/react-query';
 import api from '@api';
-import TouchableUsername from '@components/TouchableUsername';
-import FollowHeart from '@components/FollowHeart';
 import { formatMoney } from '../utils/subscriptions';
 import CategoryFilterBar from '@components/CategoryFilterBar';
 import { useProfileCategoryFilter } from '@hooks/useCategoryFilter';
+import { TierTabs, TierUserRow, filterByTier, tierListStyles } from './TierUserList';
 
-/** Quién apoyó monetariamente la petición y cuánto (en MXN), igual que la lista de likes. */
+const MONEY = '#2f9e44';
+
+/**
+ * Quién apoyó monetariamente la petición y cuánto (en MXN). Es la lista de likes con el
+ * dinero: las mismas pestañas por insignia y las mismas filas, con lo que apoyó cada quien.
+ */
 const PetitionSupportersModal = ({ visible, onClose, taskId, navigation }) => {
   const { data, isLoading, isError } = useQuery({
     queryKey: ['petitionSupporters', String(taskId)],
@@ -19,9 +22,17 @@ const PetitionSupportersModal = ({ visible, onClose, taskId, navigation }) => {
     enabled: Boolean(visible && taskId),
   });
   const supporters = data?.supporters || [];
+  const [activeTier, setActiveTier] = useState('all');
   // Filtro por categoría: las de cada perfil son las de sus tareas.
   const byCategory = useProfileCategoryFilter(supporters);
-  useEffect(() => { if (!visible) byCategory.setCategory(''); }, [visible]);
+  useEffect(() => {
+    if (visible) return;
+    byCategory.setCategory('');
+    setActiveTier('all');
+  }, [visible]);
+
+  const shown = filterByTier(byCategory.items, activeTier);
+  const total = data?.support_total;
 
   const openProfile = (userId, username, userImage) => {
     onClose?.();
@@ -31,53 +42,54 @@ const PetitionSupportersModal = ({ visible, onClose, taskId, navigation }) => {
   return (
     <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
       <TouchableOpacity style={styles.overlay} activeOpacity={1} onPress={onClose}>
-        <View style={styles.sheet} onStartShouldSetResponder={() => true}>
+        <View style={styles.modalContainer} onStartShouldSetResponder={() => true}>
           <View style={styles.header}>
             <Text style={styles.title}>Apoyo recaudado</Text>
             <TouchableOpacity onPress={onClose} accessibilityLabel="Cerrar">
-              <Ionicons name="close" size={24} color="#333" />
+              <Ionicons name="close" size={24} color="#555" />
             </TouchableOpacity>
           </View>
-          {data?.support_total ? (
-            <Text style={styles.total}>
-              {formatMoney(data.support_total.amount_mxn, 'mxn')} de {data.support_total.supporters_count}{' '}
-              {data.support_total.supporters_count === 1 ? 'persona' : 'personas'}
-            </Text>
+
+          {total ? (
+            <View style={styles.summary}>
+              <View style={styles.summaryStat}>
+                <Ionicons name="cash-outline" size={19} color={MONEY} />
+                <Text style={styles.summaryCount}>{formatMoney(total.amount_mxn, 'mxn')}</Text>
+              </View>
+              <View style={styles.summaryStat}>
+                <Ionicons name="people-outline" size={19} color={MONEY} />
+                <Text style={styles.summaryCount}>{total.supporters_count}</Text>
+                <Text style={styles.summaryLabel}>{total.supporters_count === 1 ? 'persona' : 'personas'}</Text>
+              </View>
+            </View>
           ) : null}
 
+          <TierTabs items={byCategory.items} activeTier={activeTier} onChange={setActiveTier} accentColor={MONEY} />
           {supporters.length ? (
             <CategoryFilterBar value={byCategory.category} onChange={byCategory.setCategory} style={styles.filterBar} />
           ) : null}
+
           {isLoading || byCategory.loading ? (
-            <ActivityIndicator style={styles.state} color="#2f9e44" />
+            <ActivityIndicator style={styles.state} size="large" color={MONEY} />
           ) : isError ? (
-            <Text style={styles.empty}>No se pudo cargar la lista.</Text>
+            <Text style={styles.emptyText}>No se pudo cargar la lista.</Text>
           ) : (
             <FlatList
-              data={byCategory.items}
+              data={shown}
               keyExtractor={(item) => String(item.id)}
               ListEmptyComponent={(
-                <Text style={styles.empty}>
-                  {byCategory.active ? 'Nadie de esta lista tiene esa categoría.' : 'Todavía nadie apoya esta petición.'}
+                <Text style={styles.emptyText}>
+                  {!supporters.length
+                    ? 'Todavía nadie apoya esta petición.'
+                    : byCategory.active ? 'Nadie de esta lista tiene esa categoría.' : 'No hay usuarios en esta categoría.'}
                 </Text>
               )}
               renderItem={({ item }) => (
-                <View style={styles.row}>
-                  <Image
-                    source={{ uri: item.user_image || `https://ui-avatars.com/api/?name=${encodeURIComponent(item.username || 'U')}` }}
-                    style={styles.avatar}
-                  />
-                  <View style={styles.name}>
-                    <TouchableUsername
-                      username={item.username || [item.first_name, item.last_name].filter(Boolean).join(' ')}
-                      userId={item.id}
-                      userImage={item.user_image}
-                      onNavigate={openProfile}
-                    />
-                  </View>
-                  <Text style={styles.amount}>{formatMoney(item.amount_mxn, 'mxn')}</Text>
-                  <FollowHeart userId={item.id} username={item.username} size={18} style={styles.followHeart} />
-                </View>
+                <TierUserRow
+                  item={item}
+                  onNavigate={openProfile}
+                  trailing={<Text style={styles.amount}>{formatMoney(item.amount_mxn, 'mxn')}</Text>}
+                />
               )}
             />
           )}
@@ -88,26 +100,25 @@ const PetitionSupportersModal = ({ visible, onClose, taskId, navigation }) => {
 };
 
 const styles = StyleSheet.create({
-  overlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.5)', justifyContent: 'flex-end' },
-  sheet: {
-    backgroundColor: '#fff',
-    borderTopLeftRadius: 22,
-    borderTopRightRadius: 22,
-    padding: 16,
-    paddingBottom: Platform.OS === 'ios' ? 34 : 20,
-    maxHeight: '70%',
+  ...tierListStyles,
+  summary: { flexDirection: 'row', gap: 10, marginBottom: 14 },
+  summaryStat: {
+    flex: 1,
+    minHeight: 54,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 5,
+    borderRadius: 14,
+    backgroundColor: '#ebfbee',
+    borderWidth: 1,
+    borderColor: '#d3f9d8',
   },
-  header: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
-  title: { fontSize: 17, fontWeight: '800', color: '#222' },
-  total: { fontSize: 13, color: '#2f9e44', fontWeight: '700', marginTop: 4, marginBottom: 10 },
-  state: { marginVertical: 24 },
-  filterBar: { marginHorizontal: -12 },
-  empty: { textAlign: 'center', color: '#999', marginVertical: 24 },
-  row: { flexDirection: 'row', alignItems: 'center', paddingVertical: 10, borderBottomWidth: 1, borderBottomColor: '#f1f3f5' },
-  avatar: { width: 38, height: 38, borderRadius: 19, marginRight: 12, backgroundColor: '#eee' },
-  name: { flex: 1 },
-  amount: { fontSize: 14, fontWeight: '800', color: '#2f9e44' },
-  followHeart: { marginLeft: 10 },
+  summaryCount: { fontSize: 16, fontWeight: '800', color: '#2f343a' },
+  summaryLabel: { fontSize: 12, color: '#7a828a' },
+  filterBar: { marginHorizontal: -12, marginBottom: 4 },
+  state: { marginTop: 20 },
+  amount: { fontSize: 14, fontWeight: 'bold', color: MONEY },
 });
 
 export default PetitionSupportersModal;

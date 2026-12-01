@@ -5,13 +5,15 @@ import { Ionicons } from '@expo/vector-icons';
 import { getImageUrl } from '@api';
 import useProfileActions from '../hooks/useProfileActions';
 import { ReportContentModal } from './ReportContentButton';
+import { blockPerson } from '../utils/blockActions';
 
 const authorName = (author) => author?.username || author?.first_name || 'usuario';
 
 /**
  * Menú de 3 puntos de un comentario o post (comentarios de tareas, foro, testimonios).
  * Lo propio: responder, editar y eliminar (si el padre los pasa). De otra persona: su perfil,
- * mensaje directo, su foro, seguir / favoritos / top 5 (el mismo estado que el corazón) y reportar.
+ * mensaje directo, su foro, seguir / favoritos / top 5 (el mismo estado que el corazón), reportar
+ * y bloquear (`onBlocked`: lo que se ve en pantalla ya no está, p. ej. para regresar).
  */
 export const ContentActionsMenu = ({
   visible,
@@ -23,6 +25,7 @@ export const ContentActionsMenu = ({
   onReply,
   onEdit,
   onDelete,
+  onBlocked,
   editLabel = 'Editar',
   deleteLabel = 'Eliminar',
 }) => {
@@ -104,6 +107,7 @@ export const ContentActionsMenu = ({
               </>
             ) : null}
             {report?.targetId && !isOwn ? option('flag-outline', 'Reportar', openReport, { color: '#868e96' }) : null}
+            {showProfile ? option('ban-outline', `Bloquear a @${name}`, then(() => blockPerson(author, onBlocked)), { danger: true }) : null}
             <TouchableOpacity style={styles.cancel} onPress={onClose} accessibilityRole="button">
               <Text style={styles.cancelText}>Cancelar</Text>
             </TouchableOpacity>

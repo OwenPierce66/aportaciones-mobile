@@ -83,7 +83,6 @@ const ForumScreen = ({ navigation, route }) => {
     if (!u) return 'Anónimo';
     if (u.first_name) return `${u.first_name} ${u.last_name || ''}`.trim();
     if (u.username)   return u.username;
-    if (u.email)      return u.email.split('@')[0];
     return 'Anónimo';
   };
 

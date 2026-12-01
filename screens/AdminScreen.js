@@ -14,18 +14,33 @@ import { Ionicons } from '@expo/vector-icons';
 
 import api from '@api';
 import { AuthContext } from '@app';
+import PayoutAdminCard from '@components/PayoutAdminCard';
 
 const TABS = [
   { id: 'users', label: 'Usuarios', icon: 'people-outline' },
   { id: 'tasks', label: 'Contenido', icon: 'newspaper-outline' },
   { id: 'reports', label: 'Denuncias', icon: 'flag-outline' },
+  // Se ven cuentas bancarias: solo superadministradores.
+  { id: 'payouts', label: 'Pagos', icon: 'wallet-outline', superAdmin: true },
 ];
 
-const AdminScreen = ({ navigation }) => {
+// Filtro por estado de las denuncias y de los pagos.
+const STATUS_FILTERS = {
+  reports: [['pending', 'Pendientes'], ['resolved', 'Resueltas'], ['dismissed', 'Descartadas']],
+  payouts: [['requested', 'Por pagar'], ['paid', 'Pagados'], ['rejected', 'Rechazados']],
+};
+
+const AdminScreen = ({ navigation, route }) => {
   const { user } = useContext(AuthContext);
   const isSuperAdmin = Boolean(user?.is_superuser);
-  const [tab, setTab] = useState('reports');
+  const [tab, setTab] = useState(route?.params?.tab === 'payouts' ? 'payouts' : 'reports');
   const [reportStatus, setReportStatus] = useState('pending');
+  const [payoutStatus, setPayoutStatus] = useState('requested');
+  const tabs = TABS.filter(option => !option.superAdmin || isSuperAdmin);
+  // Se llega desde la notificación de un pago pedido.
+  useEffect(() => {
+    if (route?.params?.tab === 'payouts') setTab('payouts');
+  }, [route?.params?.tab]);
   const [search, setSearch] = useState('');
   const [items, setItems] = useState([]);
   const [nextPage, setNextPage] = useState(null);
@@ -38,6 +53,7 @@ const AdminScreen = ({ navigation }) => {
   const endpointForTab = useCallback(() => {
     if (tab === 'users') return 'admin/users/';
     if (tab === 'tasks') return 'admin/tasks/';
+    if (tab === 'payouts') return 'admin/payouts/';
     return 'admin/reports/';
   }, [tab]);
 
@@ -52,6 +68,7 @@ const AdminScreen = ({ navigation }) => {
       const params = { page, page_size: 20 };
       if (search.trim()) params.search = search.trim();
       if (tab === 'reports') params.status = reportStatus;
+      if (tab === 'payouts') params.status = payoutStatus;
       const response = await api.get(endpointForTab(), { params });
       if (currentRequest !== requestId.current) return;
       const results = response.data?.results || [];
@@ -68,7 +85,7 @@ const AdminScreen = ({ navigation }) => {
         setLoadingMore(false);
       }
     }
-  }, [endpointForTab, reportStatus, search, tab]);
+  }, [endpointForTab, payoutStatus, reportStatus, search, tab]);
 
   useEffect(() => {
     const timer = setTimeout(() => loadPage(), search ? 250 : 0);
@@ -253,7 +270,7 @@ const AdminScreen = ({ navigation }) => {
         <View style={styles.iconBadge}><Ionicons name="flag-outline" size={20} color="#e67700" /></View>
         <View style={styles.flex}>
           <Text style={styles.itemTitle}>{item.target_type.replace('_', ' ')} · {item.target_summary?.preview || 'Contenido no disponible'}</Text>
-          <Text style={styles.itemSecondary}>Reportó {item.reporter?.username || item.reporter?.email || 'Usuario'} · {item.status}</Text>
+          <Text style={styles.itemSecondary}>Reportó {item.reporter?.username || item.reporter?.first_name || 'Usuario'} · {item.status}</Text>
         </View>
       </View>
       <Text style={styles.preview}>{item.reason}</Text>
@@ -300,7 +317,19 @@ const AdminScreen = ({ navigation }) => {
     </View>
   );
 
-  const renderItem = tab === 'users' ? renderUser : tab === 'tasks' ? renderTask : renderReport;
+  const renderPayout = ({ item }) => <PayoutAdminCard payout={item} onReviewed={refresh} />;
+
+  const renderItem = { users: renderUser, tasks: renderTask, payouts: renderPayout }[tab] || renderReport;
+  const statusFilters = STATUS_FILTERS[tab];
+  const currentStatus = tab === 'payouts' ? payoutStatus : reportStatus;
+  const setCurrentStatus = tab === 'payouts' ? setPayoutStatus : setReportStatus;
+  // Al cambiar de pestaña, lo anterior no se dibuja con el diseño de la nueva.
+  const openTab = (id) => {
+    if (id === tab) return;
+    setItems([]);
+    setLoading(true);
+    setTab(id);
+  };
 
   return (
     <View style={styles.container}>
@@ -312,11 +341,11 @@ const AdminScreen = ({ navigation }) => {
       </View>
 
       <View style={styles.tabs}>
-        {TABS.map(option => (
+        {tabs.map(option => (
           <TouchableOpacity
             key={option.id}
             style={[styles.tab, tab === option.id && styles.tabActive]}
-            onPress={() => setTab(option.id)}
+            onPress={() => openTab(option.id)}
           >
             <Ionicons name={option.icon} size={17} color={tab === option.id ? '#fff' : '#4dabf7'} />
             <Text style={[styles.tabLabel, tab === option.id && styles.tabLabelActive]}>{option.label}</Text>
@@ -324,7 +353,7 @@ const AdminScreen = ({ navigation }) => {
         ))}
       </View>
 
-      {tab !== 'reports' ? (
+      {!statusFilters ? (
         <TextInput
           value={search}
           onChangeText={setSearch}
@@ -335,17 +364,13 @@ const AdminScreen = ({ navigation }) => {
         />
       ) : (
         <View style={styles.reportFilters}>
-          {[
-            ['pending', 'Pendientes'],
-            ['resolved', 'Resueltas'],
-            ['dismissed', 'Descartadas'],
-          ].map(([value, label]) => (
+          {statusFilters.map(([value, label]) => (
             <TouchableOpacity
               key={value}
-              onPress={() => setReportStatus(value)}
-              style={[styles.filterChip, reportStatus === value && styles.filterChipActive]}
+              onPress={() => setCurrentStatus(value)}
+              style={[styles.filterChip, currentStatus === value && styles.filterChipActive]}
             >
-              <Text style={[styles.filterLabel, reportStatus === value && styles.filterLabelActive]}>{label}</Text>
+              <Text style={[styles.filterLabel, currentStatus === value && styles.filterLabelActive]}>{label}</Text>
             </TouchableOpacity>
           ))}
         </View>

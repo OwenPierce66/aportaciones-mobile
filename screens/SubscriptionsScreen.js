@@ -178,6 +178,20 @@ const SubscriptionsScreen = ({ navigation, route }) => {
             </View>
           ))}
 
+          {!name ? (
+            <TouchableOpacity
+              style={[styles.row, styles.supportsLink]}
+              onPress={() => navigation.getParent?.()?.navigate('Profile', { screen: 'Earnings' })}
+              accessibilityRole="button"
+            >
+              <Ionicons name="wallet-outline" size={20} color="#2f9e44" />
+              <View style={styles.rowText}>
+                <Text style={styles.rowTitle}>Mi saldo</Text>
+                <Text style={styles.rowSubtitle}>Lo que otras personas le pagan a tu perfil, y cómo cobrarlo</Text>
+              </View>
+              <Ionicons name="chevron-forward" size={18} color="#adb5bd" />
+            </TouchableOpacity>
+          ) : null}
           <TouchableOpacity
             style={[styles.row, styles.supportsLink]}
             onPress={() => navigation.navigate('PetitionSupports', otherUserId ? { userId: otherUserId } : undefined)}

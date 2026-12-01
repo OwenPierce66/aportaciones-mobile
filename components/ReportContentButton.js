@@ -1,7 +1,6 @@
 import React, { useState } from 'react';
 import {
   ActivityIndicator,
-  Alert,
   StyleSheet,
   Text,
   TextInput,
@@ -11,6 +10,7 @@ import {
 import Modal from './Modal';
 import { Ionicons } from '@expo/vector-icons';
 import api from '@api';
+import { showError as notify } from '../utils/adminActions';
 
 /** Ventana para reportar un contenido (también se abre desde los menús de 3 puntos). */
 export const ReportContentModal = ({ visible, onClose, targetType, targetId }) => {
@@ -24,7 +24,7 @@ export const ReportContentModal = ({ visible, onClose, targetType, targetId }) =
   const submit = async () => {
     const normalizedReason = reason.trim();
     if (!normalizedReason) {
-      Alert.alert('Falta el motivo', 'Describe brevemente por qué reportas este contenido.');
+      notify('Falta el motivo', 'Describe brevemente por qué reportas este contenido.');
       return;
     }
     setSubmitting(true);
@@ -35,9 +35,9 @@ export const ReportContentModal = ({ visible, onClose, targetType, targetId }) =
         reason: normalizedReason,
       });
       close();
-      Alert.alert('Reporte enviado', 'El equipo de moderación revisará el contenido.');
+      notify('Reporte enviado', 'El equipo de moderación revisará el contenido.');
     } catch (error) {
-      Alert.alert('No se pudo reportar', error.response?.data?.detail || 'Inténtalo de nuevo.');
+      notify('No se pudo reportar', error.response?.data?.detail || 'Inténtalo de nuevo.');
     } finally {
       setSubmitting(false);
     }

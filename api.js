@@ -91,6 +91,8 @@ export const clearAuthData = async () => {
 // ─────────────────────────────────────────────────────────────────────────────
 export const authInterceptorController = {
   signOut: null, // App.js conecta esta función en un useEffect
+  // El servidor pidió aceptar los términos de uso: App.js vuelve a leer la cuenta y los muestra.
+  termsRequired: null,
 };
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -111,9 +113,10 @@ export const subscribeRelationsChange = (listener) => {
 const emitRelationsChangeIfNeeded = (config) => {
   const method = String(config?.method || 'get').toLowerCase();
   if (method === 'get') return;
-  if (!RELATION_WRITE_PATH.test(String(config?.url || ''))) return;
+  const url = String(config?.url || '');
+  if (!RELATION_WRITE_PATH.test(url)) return;
   relationsListeners.forEach((listener) => {
-    try { listener(); } catch (e) { /* un suscriptor no debe romper la respuesta */ }
+    try { listener(url); } catch (e) { /* un suscriptor no debe romper la respuesta */ }
   });
 };
 
@@ -208,6 +211,10 @@ api.interceptors.response.use(
 
         return Promise.reject(refreshError);
       }
+    }
+
+    if (error.response?.data?.code === 'terms_required') {
+      authInterceptorController.termsRequired?.();
     }
 
     // Fallo de red en una ESCRITURA (POST/PATCH/PUT/DELETE): avisar al usuario.

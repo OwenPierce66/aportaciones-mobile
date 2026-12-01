@@ -154,7 +154,7 @@ describe('ProfileSubscription', () => {
   it('en otro perfil muestra lo que recibe y deja regalarle una', async () => {
     api.get.mockResolvedValueOnce({ data: {
       active: true, amount_usd: '8.00', tier: 'sub_red', subscribers_count: 2,
-      my_subscription: null, stripe_enabled: true,
+      my_subscription: null, stripe_enabled: true, commission_percent: '10',
     } });
     const renderer = await render(
       <ProfileSubscription userId="luis-id" username="luis" isCurrentUser={false} navigation={navigation} />,
@@ -165,7 +165,10 @@ describe('ProfileSubscription', () => {
     ]));
 
     await pressText(renderer, 'Suscribir a @luis');
-    expect(textsOf(renderer)).toContain('Tú pagas y la suscripción aparece en su perfil. Tú eliges cuánto aportar al mes.');
+    expect(textsOf(renderer)).toContain(
+      'Tú pagas y la suscripción aparece en su perfil. El dinero es para @luis, menos lo que cobra Stripe y 10 % de comisión. '
+      + 'Tú eliges cuánto aportar al mes.',
+    );
   });
 
   it('si ya le pago una, muestra cuándo se renueva en vez del botón', async () => {

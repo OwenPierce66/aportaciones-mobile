@@ -16,13 +16,20 @@ import {
 import { GIFT_TIERS, SUBSCRIPTION_TIERS as PLAY_SUBSCRIPTION_TIERS, USES_PLAY_BILLING } from '../utils/playBilling';
 import PlayPurchaseSheet from './PlayPurchaseSheet';
 
+/** A quién le llega lo que se paga por otro perfil. */
+const recipientShare = (recipient, provider, commissionPercent) => (
+  `El dinero es para @${recipient.username}, menos lo que cobra ${provider}${
+    commissionPercent ? ` y ${commissionPercent} % de comisión` : ' y la comisión'
+  }.`
+);
+
 /**
  * Hoja para suscribirse en la web: monto libre (mínimo 10 MXN o 1 USD), moneda y si se
  * renueva sola cada mes. `recipient` es el perfil al que se le regala; sin
  * él, la suscripción es para mí. El pago se hace en Stripe Checkout.
  * En Android se usa PlaySubscribeSheet (abajo).
  */
-const SubscribeSheet = ({ visible, onClose, recipient = null }) => {
+const SubscribeSheet = ({ visible, onClose, recipient = null, commissionPercent }) => {
   const { startCheckout, isStarting } = useSubscriptionCheckout();
   const [currency, setCurrency] = useState('mxn');
   const [amountText, setAmountText] = useState(String(CURRENCIES.mxn.recommended));
@@ -87,7 +94,7 @@ const SubscribeSheet = ({ visible, onClose, recipient = null }) => {
               </Text>
               <Text style={styles.subtitle}>
                 {isGift
-                  ? 'Tú pagas y la suscripción aparece en su perfil.'
+                  ? `Tú pagas y la suscripción aparece en su perfil. ${recipientShare(recipient, 'Stripe', commissionPercent)}`
                   : 'Tu suscripción aparece en tu perfil.'}
                 {' '}Tú eliges cuánto aportar al mes.
               </Text>
@@ -230,7 +237,7 @@ const styles = StyleSheet.create({
  * otro perfil es un mes de regalo que no se renueva (Google deja una sola suscripción activa
  * por producto y cuenta de Google).
  */
-const PlaySubscribeSheet = ({ visible, onClose, recipient = null }) => {
+const PlaySubscribeSheet = ({ visible, onClose, recipient = null, commissionPercent }) => {
   const { startPlayPurchase } = useSubscriptionCheckout();
   const isGift = Boolean(recipient);
   const options = isGift
@@ -243,7 +250,7 @@ const PlaySubscribeSheet = ({ visible, onClose, recipient = null }) => {
       icon={isGift ? 'gift' : 'star'}
       title={isGift ? `Regalar un mes a @${recipient.username}` : 'Suscribirme'}
       subtitle={isGift
-        ? 'Tú pagas y la suscripción aparece en su perfil por un mes. No se renueva: cuando termine puedes regalarle otro.'
+        ? `Tú pagas y la suscripción aparece en su perfil por un mes. ${recipientShare(recipient, 'Google Play', commissionPercent)} No se renueva: cuando termine puedes regalarle otro.`
         : 'Tu suscripción aparece en tu perfil y se renueva cada mes.'}
       options={options}
       subscription={!isGift}

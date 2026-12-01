@@ -5,7 +5,9 @@ import {
 } from 'react-native';
 import api, { saveAuthData } from '@api';
 import { AuthContext } from '@app';
+import TermsConsent from '@components/TermsConsent';
 import GoogleSignInButton from '@components/GoogleSignInButton';
+import PasswordInput from '@components/PasswordInput';
 import {
   validateEmail, validateUsername, validatePassword,
   validatePasswordConfirm, runValidations,
@@ -22,6 +24,7 @@ const RegisterScreen = ({ navigation }) => {
   const [errors, setErrors] = useState({});
   const [serverError, setServerError] = useState('');
   const [isLoading, setIsLoading] = useState(false);
+  const [acceptedTerms, setAcceptedTerms] = useState(false);
 
   const { signIn } = useContext(AuthContext);
 
@@ -62,6 +65,7 @@ const RegisterScreen = ({ navigation }) => {
       username:        () => validateUsername(username),
       password:        () => validatePassword(password),
       confirmPassword: () => validatePasswordConfirm(password, confirmPassword),
+      terms:           () => (acceptedTerms ? null : 'Para crear tu cuenta, acepta los términos de uso.'),
     });
 
     if (Object.keys(fieldErrors).length > 0) {
@@ -83,12 +87,13 @@ const RegisterScreen = ({ navigation }) => {
           first_name: firstName.trim(),
           last_name: lastName.trim(),
           password,
+          accepted_terms: true,
         },
         { signal: abortControllerRef.current.signal },
       );
 
       await saveAuthData(response.data);
-      signIn(response.data.access);
+      await signIn(response.data.access);
 
     } catch (error) {
       if (error.name === 'CanceledError' || error.name === 'AbortError') return;
@@ -211,11 +216,12 @@ const RegisterScreen = ({ navigation }) => {
         />
 
         {/* Contraseña */}
-        <TextInput
+        <PasswordInput
           ref={passwordRef}
           style={[styles.input, errors.password && styles.inputError]}
           placeholder="Contraseña * (mín. 8 caracteres)"
-          secureTextEntry
+          textContentType="newPassword"
+          autoComplete="new-password"
           value={password}
           onChangeText={handlePasswordChange}
           returnKeyType="next"
@@ -224,11 +230,12 @@ const RegisterScreen = ({ navigation }) => {
         {errors.password ? <Text style={styles.fieldError}>{errors.password}</Text> : null}
 
         {/* Confirmar contraseña */}
-        <TextInput
+        <PasswordInput
           ref={confirmRef}
           style={[styles.input, errors.confirmPassword && styles.inputError]}
           placeholder="Confirmar contraseña *"
-          secureTextEntry
+          textContentType="newPassword"
+          autoComplete="new-password"
           value={confirmPassword}
           onChangeText={(v) => {
             setConfirmPassword(v);
@@ -240,6 +247,13 @@ const RegisterScreen = ({ navigation }) => {
         {errors.confirmPassword
           ? <Text style={styles.fieldError}>{errors.confirmPassword}</Text>
           : null}
+
+        <TermsConsent
+          checked={acceptedTerms}
+          onChange={(value) => { setAcceptedTerms(value); clearFieldError('terms'); }}
+          error={errors.terms}
+          style={styles.terms}
+        />
 
         {/* Error global del servidor */}
         {serverError ? <Text style={styles.serverError}>{serverError}</Text> : null}
@@ -257,6 +271,13 @@ const RegisterScreen = ({ navigation }) => {
         </TouchableOpacity>
 
         <GoogleSignInButton onError={setServerError} />
+
+        {/* Aviso simplificado: la ley lo pide donde se piden los datos. */}
+        <Text style={styles.privacyNotice}>
+          Usamos estos datos para crear tu cuenta y que la app funcione. Tu correo no se muestra a
+          las demás personas; tu nombre y usuario sí. Quién es responsable y cómo limitar su uso, en la
+          Política de privacidad.
+        </Text>
 
         <View style={styles.loginLink}>
           <Text style={styles.linkText}>¿Ya tienes cuenta?{' '}</Text>
@@ -302,6 +323,8 @@ const styles = StyleSheet.create({
     marginBottom: 10,
     marginLeft: 4,
   },
+  terms: { marginTop: 12 },
+  privacyNotice: { marginTop: 14, fontSize: 12, lineHeight: 18, color: '#868e96', textAlign: 'center' },
   serverError: {
     color: '#e74c3c',
     fontSize: 13,

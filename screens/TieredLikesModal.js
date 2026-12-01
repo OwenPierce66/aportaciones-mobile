@@ -1,15 +1,9 @@
-﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿﻿import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect } from 'react';
 import { View, Text, StyleSheet, FlatList, TouchableOpacity, ActivityIndicator, Platform } from 'react-native';
 import Modal from '../components/Modal';
 import { Ionicons } from '@expo/vector-icons';
-import api, { getImageUrl } from '../api';
-import { Image } from 'expo-image';
-import TouchableUsername from '../components/TouchableUsername';
-import FollowHeart from '../components/FollowHeart';
-import { TIER_META, getTierKey } from '../utils/likeTiers';
-
-// Orden de las pestañas (la regla de insignias y sus colores se comparte con los reels).
-const TIER_ORDER = ['all', 'app', 'staff', 'recommended', 'sub_red', 'verified', 'sub_green', 'regular'];
+import api from '../api';
+import { TierTabs, TierUserRow, filterByTier, tierListStyles } from '../components/TierUserList';
 
 const TieredLikesModal = ({ visible, onClose, apiUrl, initialTier = 'all', title = "Usuarios", navigation }) => {
   const [loading, setLoading] = useState(false);
@@ -54,99 +48,30 @@ const TieredLikesModal = ({ visible, onClose, apiUrl, initialTier = 'all', title
     }
   };
 
-  const tierCounts = React.useMemo(() => {
-    const counts = { all: users.length, verified: 0, recommended: 0, app: 0, staff: 0, sub_red: 0, sub_green: 0, regular: 0 };
-    users.forEach(u => {
-      const key = getTierKey(u);
-      if (counts[key] !== undefined) {
-        counts[key]++;
-      }
-    });
-    return counts;
-  }, [users]);
+  const filteredUsers = React.useMemo(() => filterByTier(users, activeTier), [users, activeTier]);
 
-  const filteredUsers = React.useMemo(() => {
-    if (activeTier === 'all') return users;
-    return users.filter(u => getTierKey(u) === activeTier);
-  }, [users, activeTier]);
-
-  const renderUser = ({ item }) => {
-    const userObject = item.user || item;
-    const tierKey = getTierKey(userObject);
-    const tierColor = TIER_META[tierKey]?.color || '#868e96';
-    // Un like de la App (`is_app`) lleva el nombre de quien lo dio y la etiqueta App;
-    // la cuenta de la App no tiene usuario: se muestra como "App".
-    const userName = userObject.username || userObject.name || userObject.user?.username
-      || (userObject.is_app ? TIER_META.app.label : 'Usuario');
-    const userId = userObject.id || userObject.user?.id;
-    const userImage = userObject.profile?.user_image || userObject.user_image || userObject.image || userObject.user?.user_image;
-
-    return (
-      <View style={styles.userRow}>
-        <Image source={{ uri: getImageUrl(userImage) }} style={[styles.avatar, { borderColor: tierColor }]} />
-        <TouchableUsername
-          username={userName}
-          userId={userId}
-          userImage={getImageUrl(userImage)}
-          navigation={navigation}
-          style={styles.userNameCell}
-          textStyle={styles.username}
-        />
-        {/* Staff y admins llevan la etiqueta App aunque su like sea normal; la pestaña App
-            solo cuenta los likes dados como la App (`is_app`). */}
-        {tierKey === 'staff' ? (
-          <View style={[styles.tierBadge, { backgroundColor: TIER_META.app.color }]}>
-            <Text style={styles.tierBadgeText}>{TIER_META.app.label}</Text>
-          </View>
-        ) : null}
-        {tierKey !== 'regular' && tierKey !== 'staff' ? (
-          <View style={[styles.tierBadge, { backgroundColor: tierColor }]}>
-            <Text style={styles.tierBadgeText}>{TIER_META[tierKey].label}</Text>
-          </View>
-        ) : null}
-        {isViewersList ? (
-          <View style={styles.storyActivityIcons}>
-            {userObject.viewed !== false ? (
-              <View style={styles.storyActivityIcon}>
-                <Ionicons name="eye" size={17} color="#4dabf7" />
-              </View>
-            ) : null}
-            {userObject.liked ? (
-              <View style={[styles.storyActivityIcon, styles.storyLikeIcon]}>
-                <Ionicons name="heart" size={16} color="#ff4d6d" />
-              </View>
-            ) : null}
-          </View>
-        ) : (
-          <Text style={[styles.likesCount, { color: tierColor }]}>{userObject.profile?.likes_count || 0} <Ionicons name="heart" size={12} /></Text>
-        )}
-        <FollowHeart userId={userId} username={userName} size={18} style={styles.followHeart} />
-      </View>
-    );
-  };
-
-  const renderTabs = () => {
-    return (
-      <View style={styles.tabContainer}>
-        {TIER_ORDER.map(tierKey => {
-          if (tierCounts[tierKey] > 0 || tierKey === 'all') {
-            return (
-              <TouchableOpacity
-                key={tierKey}
-                style={[styles.tab, activeTier === tierKey && styles.activeTab]}
-                onPress={() => setActiveTier(tierKey)}
-              >
-                <Text style={[styles.tabText, activeTier === tierKey && styles.activeTabText]}>
-                  {TIER_META[tierKey]?.label || tierKey} ({tierCounts[tierKey]})
-                </Text>
-              </TouchableOpacity>
-            );
-          }
-          return null;
-        })}
-      </View>
-    );
-  };
+  const renderUser = ({ item }) => (
+    <TierUserRow
+      item={item}
+      navigation={navigation}
+      trailing={({ userObject, tierColor }) => (isViewersList ? (
+        <View style={styles.storyActivityIcons}>
+          {userObject.viewed !== false ? (
+            <View style={styles.storyActivityIcon}>
+              <Ionicons name="eye" size={17} color="#4dabf7" />
+            </View>
+          ) : null}
+          {userObject.liked ? (
+            <View style={[styles.storyActivityIcon, styles.storyLikeIcon]}>
+              <Ionicons name="heart" size={16} color="#ff4d6d" />
+            </View>
+          ) : null}
+        </View>
+      ) : (
+        <Text style={[styles.likesCount, { color: tierColor }]}>{userObject.profile?.likes_count || 0} <Ionicons name="heart" size={12} /></Text>
+      ))}
+    />
+  );
 
   return (
     <Modal
@@ -177,7 +102,7 @@ const TieredLikesModal = ({ visible, onClose, apiUrl, initialTier = 'all', title
               </View>
             </View>
           ) : null}
-          {renderTabs()}
+          <TierTabs items={users} activeTier={activeTier} onChange={setActiveTier} />
           {loading ? (
             <ActivityIndicator style={{ marginTop: 20 }} size="large" color="#4dabf7" />
           ) : (
@@ -199,10 +124,7 @@ const TieredLikesModal = ({ visible, onClose, apiUrl, initialTier = 'all', title
 };
 
 const styles = StyleSheet.create({
-  overlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.6)', justifyContent: 'flex-end' },
-  modalContainer: { backgroundColor: '#fff', borderTopLeftRadius: 20, borderTopRightRadius: 20, height: '70%', padding: 16 },
-  header: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 },
-  title: { fontSize: 20, fontWeight: 'bold' },
+  ...tierListStyles,
   storyActivitySummary: {
     flexDirection: 'row',
     gap: 10,
@@ -232,26 +154,7 @@ const styles = StyleSheet.create({
     backgroundColor: '#e7f4ff',
   },
   storyLikeIcon: { backgroundColor: '#ffe9ee' },
-  tabContainer: { flexDirection: 'row', flexWrap: 'wrap', marginBottom: 10, borderBottomWidth: 1, borderBottomColor: '#eee' },
-  tab: { paddingVertical: 10, paddingHorizontal: 12, marginRight: 8, borderRadius: 8 },
-  activeTab: { borderBottomWidth: 3, borderBottomColor: '#4dabf7' },
-  tabText: { color: '#555', fontWeight: '600' },
-  activeTabText: { color: '#4dabf7', fontWeight: 'bold' },
-  userRow: { flexDirection: 'row', alignItems: 'center', paddingVertical: 12, borderBottomWidth: 1, borderBottomColor: '#f0f0f0' },
-  avatar: { width: 40, height: 40, borderRadius: 20, marginRight: 12, borderWidth: 2 },
-  userNameCell: { flex: 1, marginRight: 8 },
-  followHeart: { marginLeft: 10 },
-  username: { fontSize: 16, fontWeight: '500', flex: 1 },
-  tierBadge: {
-    maxWidth: 92,
-    paddingHorizontal: 7,
-    paddingVertical: 3,
-    marginRight: 8,
-    borderRadius: 10,
-  },
-  tierBadgeText: { color: '#fff', fontSize: 10, fontWeight: '800' },
   likesCount: { fontSize: 14, fontWeight: 'bold' },
-  emptyText: { textAlign: 'center', marginTop: 30, color: '#999' },
 });
 
 export default TieredLikesModal;

@@ -93,3 +93,20 @@ it('de otra persona: perfil, mensaje, foro, seguir, favoritos, top 5 y reportar'
   await press(renderer, 'Reportar');
   expect(textsOf(renderer)).toContain('Reportar contenido');
 });
+
+it('bloquea a quien escribió, con confirmación, y avisa a la pantalla', async () => {
+  const { Alert } = require('react-native');
+  jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+  const onBlocked = jest.fn();
+  const renderer = await render({ author: { id: 'ana', username: 'ana' }, currentUserId: 'me', onBlocked });
+  await press(renderer, 'Bloquear a @ana');
+  expect(api.post).not.toHaveBeenCalled();
+  await act(async () => { await Alert.alert.mock.calls[0][2][1].onPress(); });
+  expect(api.post).toHaveBeenCalledWith('users/ana/block/');
+  expect(onBlocked).toHaveBeenCalled();
+});
+
+it('en lo propio no hay bloquear', async () => {
+  const renderer = await render({ author: { id: 'me', username: 'yo' }, currentUserId: 'me' });
+  expect(textsOf(renderer).some((text) => text.startsWith('Bloquear'))).toBe(false);
+});

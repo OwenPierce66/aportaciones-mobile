@@ -171,6 +171,10 @@ const ReelRenderer = React.memo(({ item, index, activeIndex, isFocused, isMuted,
 const ReelsScreen = ({ route }) => {
   const { user, signOut, isAdmin: isAdminFromContext } = useContext(AuthContext);
   const [isAdmin, setIsAdmin] = useState(isAdminFromContext);
+  // Al iniciar sesión la pantalla se abre antes de que llegue el usuario: sigue al contexto.
+  useEffect(() => {
+    if (typeof isAdminFromContext === 'boolean') setIsAdmin(isAdminFromContext);
+  }, [isAdminFromContext]);
   const currentUserId = user?.id;
   const navigation = useNavigation();
   const isFocused = useIsFocused();
@@ -594,6 +598,11 @@ const ReelsScreen = ({ route }) => {
     refresh: () => refetchReels(),
     onDeleted: (a) => {
       setReels(prev => prev.filter(t => t.id !== a?.id));
+      refetchReels();
+    },
+    onAuthorBlocked: (a) => {
+      const authorOf = (t) => t?.user?.id || t?.user_id || t?.user;
+      setReels(prev => prev.filter(t => t.id !== a?.id && String(authorOf(t)) !== String(authorOf(a))));
       refetchReels();
     },
   });

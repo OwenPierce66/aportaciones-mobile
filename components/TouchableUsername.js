@@ -3,6 +3,7 @@ import { Text, Pressable, View, StyleSheet, Alert, TouchableOpacity } from 'reac
 import Modal from './Modal';
 import { Ionicons } from '@expo/vector-icons';
 import api from '../api';
+import { blockPerson } from '../utils/blockActions';
 import UserBadges from './UserBadges';
 
 const TouchableUsername = ({
@@ -69,32 +70,10 @@ const TouchableUsername = ({
    });
   };
 
-  const handleBlock = async () => {
+  const handleBlock = () => {
    if (!userId) return;
-
-   Alert.alert(
-     'Bloquear usuario',
-     `¿Estás seguro de que quieres bloquear a ${username}?`,
-     [
-       { text: 'Cancelar', style: 'cancel' },
-       {
-         text: 'Bloquear',
-         style: 'destructive',
-         onPress: async () => {
-           try {
-             setIsLoading(true);
-             await api.post(`users/${userId}/block/`);
-             Alert.alert('Listo', `Bloqueaste a ${username}`);
-           } catch (error) {
-             Alert.alert('Error', error.response?.data?.detail || 'No se pudo bloquear');
-           } finally {
-             setIsLoading(false);
-             setMenuVisible(false);
-           }
-         },
-       },
-     ]
-   );
+   setMenuVisible(false);
+   blockPerson({ id: userId, first_name: username });
   };
 
   return (

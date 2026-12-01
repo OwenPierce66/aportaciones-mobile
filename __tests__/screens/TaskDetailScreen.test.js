@@ -65,6 +65,7 @@ const mockCommentsQuery = {
   hasNextPage: false, isFetchingNextPage: false, remaining: 0,
 };
 const mockMe = { data: { id: 'me', username: 'yo' } };
+const mockCommentsCalls = [];
 const mockAdmin = { data: { isAdmin: false, isStaff: false } };
 const mockFavorites = {
   data: { tasks: [{ id: 'f2', is_pinned: false, task: { id: 'fav-2', title: 'Mi favorita', pch: 'consejos' } }] },
@@ -76,7 +77,7 @@ const mockFavorites = {
 jest.mock('@hooks/useApi', () => ({
   useStories: () => ({ data: [] }),
   useTaskDetail: () => mockTaskQuery,
-  useTaskComments: () => mockCommentsQuery,
+  useTaskComments: (...args) => { mockCommentsCalls.push(args); return mockCommentsQuery; },
   useMe: () => mockMe,
   useIsAdmin: () => mockAdmin,
   useFavoritesCollection: () => mockFavorites,
@@ -402,5 +403,28 @@ describe('anterior y siguiente recomendado', () => {
     const renderer = await renderDetail();
     expect(findByLabel(renderer, 'Quitar siguiente recomendado')).toBeUndefined();
     expect(findByLabel(renderer, 'Quitar anterior recomendado')).toBeUndefined();
+  });
+});
+
+describe('comentarios con aportación', () => {
+  afterEach(() => { delete TASK.aportacion_comments_count; });
+
+  it('sin ninguno no muestra el contador', async () => {
+    const renderer = await renderDetail();
+    expect(textsOf(renderer).some((text) => /con aportación/.test(text))).toBe(false);
+  });
+
+  it('muestra cuántos hay arriba de Comentarios y al tocarlo deja solo esos', async () => {
+    TASK.aportacion_comments_count = 3;
+    const renderer = await renderDetail();
+    expect(textsOf(renderer)).toEqual(expect.arrayContaining(['3 comentarios con aportación', 'Comentarios']));
+    expect(mockCommentsCalls.at(-1)).toEqual(['t1', { withAportacion: false }]);
+
+    await press(renderer, 'Ver solo los comentarios con aportación');
+    expect(mockCommentsCalls.at(-1)).toEqual(['t1', { withAportacion: true }]);
+    expect(textsOf(renderer)).toEqual(expect.arrayContaining(['Comentarios con aportación', 'Ver todos']));
+
+    await press(renderer, 'Ver todos los comentarios');
+    expect(mockCommentsCalls.at(-1)).toEqual(['t1', { withAportacion: false }]);
   });
 });

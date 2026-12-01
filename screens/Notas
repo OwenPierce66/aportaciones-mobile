@@ -80,50 +80,49 @@ y notificar al usuario cuando se haya decidido hacer el podcast
 
 cosas por hacer:
 -que en perfil se vean tus redes sociales y todos los contadores necesarios
--ver donde ah comentado esa persona
--poder ver como si estuviese en el perfil de esa persona o ver la actividad del usuario como tambien poder ver a los que les ah recomendado o verificado o etc. y que lo pueda ocultar o no
+-ver donde ah comentado esa persona*
+-poder ver como si estuviese en el perfil de esa persona o ver la actividad del usuario como tambien poder ver a los que les ah recomendado o verificado o etc. y que lo pueda ocultar o no*
 -que se vea mejor taskscreen las imagenes y videos*
--que aparesca el proximo recomendado por el anterior grabado en el pocast
+-que aparesca el proximo recomendado por el anterior grabado en el pocast*
 -mis guardados y mis favoritos y que todo se guarde para crear un contador de cada uno y mostraselo al creador de la tarea(estadisticas)
 -que puedas anclar tus guardados eh inluso anclar en favoritos y tener la opcion de mostrar o no tus favoritos
 -poder crear colecciones para guardar por albums creados por el usuario
 -mejorar todo el inicio para que se vean bien las tareas
 -elegir entre renderizar global o solo de tus amigos 
 -perfiles recomendados por la app
--mostrar su actividad de likes(no es primordial)
--que puedas ver como si estuvieses en el perfil seleccionado si es que el usuario lo permite(no es primordial)
--consejo anterior o posterior que recomiendo despues de este
--mostrar en mi perfil  cuantos perfiles ah sido compartido en favoritos mi perfil
--Componente mas grande y especifico solo para las categorias para que tengan imagenes y se describan mejor(no es primordial)
--que lo que recomiendes o verifiques o lo que sea, que aparezcan en tu perfil si lo deseas o no(primordial)
+-mostrar su actividad de likes(no es primordial)*
+-que puedas ver como si estuvieses en el perfil seleccionado si es que el usuario lo permite(no es primordial)*
+-consejo anterior o posterior que recomiendo despues de este*
+-mostrar en mi perfil  cuantos perfiles ah sido compartido en favoritos mi perfil*
+-Componente mas grande y especifico solo para las categorias para que tengan imagenes y se describan mejor(no es primordial)*
+-que lo que recomiendes o verifiques o lo que sea, que aparezcan en tu perfil si lo deseas o no(primordial)*
 -visitas que tiene el perfil en el modo de paga(no es primordial)
--consejo anterior y posterior 
+-consejo anterior y posterior *
 -enlistar todas las acciones y mostrarlas en modo paga o no (no es primordial)
--historial de comentarios(no es primordial)
+-historial de comentarios(no es primordial)*
 -como admin puedes borrar tareas
 -ajustar bien el video e imagen al reel y taskscreen*
 -ubicacion*
---regresar la funcion de ver la descripcion de quien ah compartido esa tarea en reels ya sea tus favoritos o global-
--y la funcion de anclar todo tambien, en tus perfiles favoritos, tareas favoritas y que el usuario pueda elegir entre ponerlo en modo oculto al publico o no
--El Modo "Ver como Usuario Seleccionado" (Infiltrarse en el Feed de Otro Perfil)
+--regresar la funcion de ver la descripcion de quien ah compartido esa tarea en reels ya sea tus favoritos o global-*
+-y la funcion de anclar todo tambien, en tus perfiles favoritos, tareas favoritas y que el usuario pueda elegir entre ponerlo en modo oculto al publico o no*
+-El Modo "Ver como Usuario Seleccionado" (Infiltrarse en el Feed de Otro Perfil)*
 -like de la app o compania*
 -Segmentación Temporal del Feed (top_day, top_week, top_month)
 En peticiones.js: El sistema de ordenamiento permitía clasificar las peticiones no solo por fecha o popularidad general, sino por ventanas de tiempo específicas:
 top_day: Lo más votado en las últimas 24 horas.
 top_week: Lo más votado de la semana.
 top_month: Lo más votado del mes.
-En la versión moderna: El modal de filtros de TasksScreen.js redujo o no tiene conectados de forma directa estos períodos dinámicos de votación temporal.
--comentari una aportacion de tus favoritas o guardadas
-y que si tiene que em tasescreen tambien se vea reflejada la cantidad de cuantas alla
-foro privado 
+En la versión moderna: El modal de filtros de TasksScreen.js redujo o no tiene conectados de forma directa estos períodos dinámicos de votación temporal.*
+-comentar una aportacion de tus favoritas o guardadas*
+-componeten de top el segundo en el menu inferior que tambien el top de tus perfiles favoritos y categorias*
 
+y que si tiene que en tasescreen tambien se vea reflejada la cantidad de cuantas alla(osea que si alguien comento alguna aportacion, que en taskscreen de esa tarea se vea reflejada la cantidad de comentarios con aportaciones hay en esa tarea ahi arriba de la seccion de comentarios)*
+-foro privado 
 -anclaje especifico por categoria
+-compartir en otra redes sociales
+-ocultar mi tarea despues de ser publicada o de alguien si soy admin no solo poder eliminarlas si quiero
+-loguea con google
+-inicio con opcion de temas a elegir en tu feed cuando acabas de inicar por primera vez
+-en tu perfil tambien de be de refljar a cuantos donas y cuanto en total llevas donado y que al entrar te aparesca asi como en los likes pero a quienes les has donado y otro todo igual asi como de quienes te han donado 
 
- compartir en otra redes sociales
-
- ocultar mi tarea
-
- componeten de top el segundo en el menu inferior que tambien el top de tus perfiles favoritos y categorias
-
-
- loguea con google
+-boton de emergencia para avizar a las personas cercanas mandando tu ubicacion 

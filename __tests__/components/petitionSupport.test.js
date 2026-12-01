@@ -7,6 +7,7 @@
 import React from 'react';
 import { Alert, AppState, Linking, Text, TextInput } from 'react-native';
 import TestRenderer, { act } from 'react-test-renderer';
+import { Ionicons } from '@expo/vector-icons';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import api from '@api';
 import PetitionSupportStat from '../../components/PetitionSupportStat';
@@ -96,6 +97,40 @@ describe('PetitionSupportStat', () => {
     expect(textsOf(renderer)).toEqual(expect.arrayContaining(['$72.00 MXN', 'Apoyo recaudado']));
   });
 
+  it('como el corazón de un like: el billete se pinta solo si yo ya apoyé', () => {
+    const iconOf = (renderer) => byLabel(renderer, 'Apoyar monetariamente esta petición').findByType(Ionicons).props;
+    const mine = render(<PetitionSupportStat task={{ ...PETITION, support_total: { ...PETITION.support_total, supported_by_me: true } }} />);
+    expect(iconOf(mine)).toEqual(expect.objectContaining({ name: 'cash', color: '#2f9e44' }));
+    act(() => mine.unmount());
+    const others = render(<PetitionSupportStat task={{ ...PETITION, support_total: { ...PETITION.support_total, supported_by_me: false } }} />);
+    expect(iconOf(others)).toEqual(expect.objectContaining({ name: 'cash-outline', color: '#999' }));
+  });
+
+  it('la lista de quienes apoyaron tiene las pestañas por insignia de la lista de likes', async () => {
+    api.get.mockResolvedValue({ data: {
+      supporters: [
+        { id: 'staff', username: 'staff', amount_mxn: '300.00', is_app_member: true },
+        { id: 'vero', username: 'vero', amount_mxn: '50.00', profile: { is_verified: true } },
+        { id: 'fan', username: 'fan', amount_mxn: '20.00' },
+      ],
+      support_total: { amount_mxn: '370.00', supporters_count: 3 },
+    } });
+    const renderer = render(<PetitionSupportStat task={PETITION} />);
+    await act(async () => { byLabel(renderer, 'Ver quién apoyó esta petición').props.onPress(); });
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 50)); }); // llega la lista
+    expect(textsOf(renderer)).toEqual(expect.arrayContaining([
+      'Todos (3)', 'Staff (1)', 'Verificados (1)', 'Otros (1)', 'Verificados', '$300.00 MXN', '$50.00 MXN', '$20.00 MXN',
+    ]));
+
+    const tab = renderer.root.findAll((node) => node.props.onPress
+      && node.findAll((child) => child.type === Text && [].concat(child.props.children).join('') === 'Verificados (1)').length > 0).pop();
+    await act(async () => { tab.props.onPress(); });
+    const texts = textsOf(renderer);
+    expect(texts).toContain('$50.00 MXN');
+    expect(texts).not.toContain('$300.00 MXN');
+    expect(texts).not.toContain('$20.00 MXN');
+  });
+
   it('el creador también apoya: paga en Stripe y al volver se ve el total nuevo', async () => {
     const appStateHandlers = [];
     jest.spyOn(AppState, 'addEventListener').mockImplementation((_, handler) => {
@@ -140,6 +175,8 @@ describe('menú de 3 puntos', () => {
     const renderer = renderMenu(PETITION, 'fan');
     await pressText(renderer, 'Apoyar monetariamente');
     expect(textsOf(renderer)).toContain('Apoyar petición');
+    // Antes de pagar se dice a quién le llega.
+    expect(textsOf(renderer).some((text) => text.includes('Lo recibe quien administra Aportaciones'))).toBe(true);
     expect(textsOf(renderer).join(' ')).toContain('Tu aporte se suma');
   });
 

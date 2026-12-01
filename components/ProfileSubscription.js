@@ -88,6 +88,7 @@ const ProfileSubscription = ({ userId, username, isCurrentUser, navigation }) =>
         visible={sheetVisible}
         onClose={() => setSheetVisible(false)}
         recipient={isCurrentUser ? null : { id: userId, username }}
+        commissionPercent={status.commission_percent}
       />
     </View>
   );

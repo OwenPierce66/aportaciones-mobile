@@ -31,7 +31,6 @@ async function fetchSuggestions({ sigil, query }) {
         key: `@${profile.id}`,
         name: profile.username,
         label: `@${profile.username}`,
-        email: profile.email || '',
         subtitle: [profile.first_name, profile.last_name].filter(Boolean).join(' '),
       }));
   }
@@ -131,10 +130,7 @@ const SmartTextInput = forwardRef(({
               accessibilityRole="button"
             >
               <View style={styles.texts}>
-                <View style={styles.handleRow}>
-                  <Text style={styles.label} numberOfLines={1}>{item.label}</Text>
-                  {item.email ? <Text style={styles.email} numberOfLines={1}>{item.email}</Text> : null}
-                </View>
+                <Text style={styles.label} numberOfLines={1}>{item.label}</Text>
                 {item.subtitle ? <Text style={styles.subtitle} numberOfLines={1}>{item.subtitle}</Text> : null}
               </View>
               {item.detail ? <Text style={styles.detail}>{item.detail}</Text> : null}
@@ -183,9 +179,7 @@ const styles = StyleSheet.create({
     borderBottomColor: '#f1f3f5',
   },
   texts: { flex: 1 },
-  handleRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  label: { flexShrink: 1, fontSize: 14, fontWeight: '600', color: '#1c7ed6' },
-  email: { flexShrink: 1, fontSize: 12, color: '#868e96' },
+  label: { fontSize: 14, fontWeight: '600', color: '#1c7ed6' },
   subtitle: { marginTop: 1, fontSize: 12, color: '#868e96' },
   detail: { fontSize: 12, color: '#868e96' },
 });

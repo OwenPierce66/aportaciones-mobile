@@ -9,6 +9,7 @@ import { topBarPadding } from '../utils/topBar';
 import { Ionicons } from '@expo/vector-icons';
 import { useFocusEffect, useIsFocused } from '@react-navigation/native';
 import moment from 'moment';
+import { shortTimeAgo } from '../utils/shortTimeAgo';
 import api, { getImageUrl } from '@api';
 import { Image } from 'expo-image';
 import TieredLikesModal from './TieredLikesModal';
@@ -38,11 +39,19 @@ import StoriesBar from '@components/StoriesBar';
 import StoryRing from '@components/StoryRing';
 import TopicTopSections from '@components/TopicTopSections';
 import { dedupeFeedItems } from '../utils/feedItems';
+import { PETITION_STATUSES, isPetitionsPch } from '../utils/petitionStatus';
 import { optimisticRepost, repostFromResponse, repostSnapshot } from '../utils/repost';
 import CategoryHeader from '@components/CategoryHeader';
 import ViewAsBanner from '@components/ViewAsBanner';
+import TopicsOnboarding from '@components/TopicsOnboarding';
 import { useViewAs } from '@hooks/useViewAs';
+import {
+  onFeedStartModeChange, readRememberedFeedStart, rememberFeedStart, saveFeedStartMode, startsWithMyTopics,
+} from '../utils/feedStartMode';
 
+// Temas que son tipos de aportación: en el Inicio se eligen arriba (CONSEJOS / PETICIONES / HISTORIAS).
+const TYPE_TOPICS = ['consejos', 'peticiones', 'historias'];
+const topicKey = (value) => String(value || '').trim().toLowerCase();
 
 const TasksScreen = ({ navigation, route }) => {
   const isTasksTab = route?.name === 'HomeMain';
@@ -54,6 +63,10 @@ const TasksScreen = ({ navigation, route }) => {
   const currentUserId = user?.id;
 
   const [isAdmin, setIsAdmin] = useState(isAdminFromContext);
+  // Al iniciar sesión el Inicio se abre antes de que llegue el usuario: sigue al contexto.
+  useEffect(() => {
+    if (typeof isAdminFromContext === 'boolean') setIsAdmin(isAdminFromContext);
+  }, [isAdminFromContext]);
 
   const [tasks, setTasks] = useState([]);
   const [sharedTasks, setRawSharedTasks] = useState([]);
@@ -212,6 +225,13 @@ const TasksScreen = ({ navigation, route }) => {
   const [selectedRecommendedUsersOnly, setSelectedRecommendedUsersOnly] = useState(false);
   const [selectedAppLikedOnly, setSelectedAppLikedOnly] = useState(false);
   const [selectedAdminUsersOnly, setSelectedAdminUsersOnly] = useState(false);
+  // Aprobadas / En proceso solo existen en PETICIONES: al salir se guarda y al volver se recupera.
+  const petitionStatusRef = useRef('');
+  const changeTema = (next) => {
+    if (isPetitionsPch(tema)) petitionStatusRef.current = selectedStatus;
+    setSelectedStatus(isPetitionsPch(next) ? petitionStatusRef.current : '');
+    setTema(next);
+  };
 
   const [availableCategories, setAvailableCategories] = useState([]);
   const [showPersonalFilter, setShowPersonalFilter] = useState(false);
@@ -236,7 +256,7 @@ const TasksScreen = ({ navigation, route }) => {
   // Desde la pestaña Top: "ver todo" de un tipo de aportación con su periodo.
   useEffect(() => {
     if (!route?.params?.topicPch) return;
-    setTema(route.params.topicPch);
+    changeTema(route.params.topicPch);
     setSelectedSortBy(route.params.topicSortBy || 'top_month');
     navigation.setParams({ topicPch: undefined, topicSortBy: undefined });
   }, [navigation, route?.params?.topicPch, route?.params?.topicSortBy]);
@@ -244,10 +264,145 @@ const TasksScreen = ({ navigation, route }) => {
   // Ver como otra persona (se activa desde su perfil): su feed, con mis permisos.
   const viewAs = useViewAs();
 
+  // ─── Modo del Inicio: Todo / Mis temas / Siguiendo ─────────────────────────
+  // Al abrir la app empieza en General o en Mis temas según lo guardado en la cuenta
+  // (feed-topics/ → start_mode, ver utils/feedStartMode.js). Se elige en el menú de 3 puntos
+  // del perfil o en el filtro ("Qué ver en el Inicio"): Todo y Mis temas se guardan; Siguiendo
+  // vale solo esa vez. Con Mis temas, mientras no se elija otro tema, tus temas se ven elegidos
+  // en su lugar de siempre (CONSEJOS… arriba y las categorías abajo), como si los hubieras tocado.
+  // Los temas se eligen la primera vez que se entra (topics null) y se cambian en el filtro o en
+  // el perfil.
+  // Siguiendo es el mismo filtro "Personas que sigo".
+  const isGeneralFeed = !isTasksTab && route?.params?.feedMode !== 'favorites';
+  const [feedTopics, setFeedTopics] = useState([]);
+  const [myTopicsOnly, setMyTopicsOnly] = useState(false);
+  const [topicsEditor, setTopicsEditor] = useState(null); // null | { firstTime, thenMode }
+  // De mis temas, los que se quitaron tocándolos en esta visita (claves en minúsculas).
+  const [myTopicsOff, setMyTopicsOff] = useState([]);
+  // Si la persona ya cambió de modo antes de que llegue la respuesta, no se le cambia.
+  const feedModeTouchedRef = useRef(false);
+  const startModeRef = useRef('general'); // el de la cuenta, para recordarlo junto con los temas
+  useEffect(() => {
+    if (!isGeneralFeed) return undefined;
+    let alive = true;
+    let serverAnswered = false;
+    // Lo que recuerda el dispositivo: arranca así de inmediato mientras contesta el servidor.
+    readRememberedFeedStart().then((saved) => {
+      if (!alive || serverAnswered || feedModeTouchedRef.current || !saved) return;
+      if (startsWithMyTopics(saved.startMode, saved.topics)) {
+        setFeedTopics(saved.topics);
+        setMyTopicsOnly(true);
+      }
+    });
+    api.get('feed-topics/')
+      .then(({ data }) => {
+        if (!alive) return;
+        serverAnswered = true;
+        // La primera vez solo se eligen los temas: el Inicio sigue en General.
+        if (data?.topics == null) {
+          rememberFeedStart('general', []);
+          if (!feedModeTouchedRef.current) setMyTopicsOnly(false);
+          setTopicsEditor({ firstTime: true, thenMode: null });
+          return;
+        }
+        setFeedTopics(data.topics);
+        startModeRef.current = data.start_mode;
+        rememberFeedStart(data.start_mode, data.topics);
+        // El servidor manda (por si se cambió en otro dispositivo), salvo que ya se movió el filtro.
+        if (!feedModeTouchedRef.current) setMyTopicsOnly(startsWithMyTopics(data.start_mode, data.topics));
+      })
+      .catch(() => {});
+    // Cambió el modo de inicio desde el perfil: el Inicio abierto se pasa a ese modo.
+    const unsubscribe = onFeedStartModeChange(({ topics, startMode }) => {
+      if (!alive) return;
+      if (Array.isArray(topics)) setFeedTopics(topics);
+      if (!startMode) {
+        // Solo cambiaron los temas: si se quedó sin ninguno, "Mis temas" ya no tiene qué mostrar.
+        if (Array.isArray(topics) && !topics.length) setMyTopicsOnly(false);
+        return;
+      }
+      startModeRef.current = startMode;
+      feedModeTouchedRef.current = true;
+      const showMine = startsWithMyTopics(startMode, topics);
+      setMyTopicsOnly(showMine);
+      setMyTopicsOff([]);
+      setSelectedFollowedUsersOnly(false);
+      // Se eligió Mis temas: se ven ya, sin el tema o la categoría que estuviera elegida.
+      if (showMine) {
+        setTema('');
+        setSelectedCategory('');
+        setSelectedStatus('');
+      }
+    });
+    return () => {
+      alive = false;
+      unsubscribe();
+    };
+  }, [isGeneralFeed]);
+  // Todo y Mis temas quedan guardados como el modo con que empieza el Inicio.
+  const persistStartMode = (startMode) => {
+    if (startModeRef.current === startMode) return;
+    startModeRef.current = startMode;
+    saveFeedStartMode(startMode).catch(() => {});
+  };
+  const changeFeedMode = (mode) => {
+    const enteringMyTopics = mode === 'temas' && !myTopicsOnly;
+    feedModeTouchedRef.current = true;
+    setMyTopicsOnly(mode === 'temas');
+    setSelectedFollowedUsersOnly(mode === 'siguiendo');
+    if (mode !== 'siguiendo') persistStartMode(mode === 'temas' ? 'temas' : 'general');
+    if (enteringMyTopics) {
+      changeTema('');
+      setSelectedCategory('');
+      setMyTopicsOff([]);
+    }
+  };
+  const handleTopicsSaved = (topics) => {
+    const thenMode = topicsEditor?.thenMode;
+    setFeedTopics(topics);
+    setTopicsEditor(null);
+    setMyTopicsOff([]);
+    rememberFeedStart(startModeRef.current, topics);
+    if (!topics.length) {
+      if (myTopicsOnly) changeFeedMode('todo');
+    } else if (thenMode === 'temas') {
+      changeFeedMode('temas');
+    }
+  };
+  // Cambia cuando cambian los temas: nueva consulta (y no la que el servidor guardó 60 s).
+  const topicsKey = useMemo(() => {
+    let hash = 0;
+    for (const char of feedTopics.join('|').toLowerCase()) hash = (hash * 31 + char.charCodeAt(0)) | 0;
+    return String(hash >>> 0);
+  }, [feedTopics]);
+  // Mis temas se aplica mientras no haya un tema (CONSEJOS…) ni una categoría elegidos a mano:
+  // tus temas se ven elegidos en su lugar de siempre. Tocar uno de ellos lo quita (y otra vez lo
+  // pone); tocar cualquier otro lo elige como siempre y, al quitarlo, vuelven tus temas.
+  const myTopicsFeed = myTopicsOnly && isGeneralFeed && !viewAs && !tema && !selectedCategory;
+  const feedTopicKeys = useMemo(() => new Set(feedTopics.map(topicKey)), [feedTopics]);
+  const activeMyTopics = useMemo(
+    () => (myTopicsFeed ? feedTopics.filter((topic) => !myTopicsOff.includes(topicKey(topic))) : []),
+    [myTopicsFeed, feedTopics, myTopicsOff],
+  );
+  const activeMyTopicKeys = useMemo(() => new Set(activeMyTopics.map(topicKey)), [activeMyTopics]);
+  // Solo los que quedan, si se quitó alguno (el servidor filtra con todos si no se manda).
+  const myTopicsSubset = myTopicsOff.length ? JSON.stringify(activeMyTopics) : '';
+  const toggleMyTopic = (label) => {
+    const key = topicKey(label);
+    const nextOff = myTopicsOff.includes(key) ? myTopicsOff.filter((item) => item !== key) : [...myTopicsOff, key];
+    if (feedTopics.every((topic) => nextOff.includes(topicKey(topic)))) {
+      // Quitó todos: como cuando se quita a mano lo elegido, se ve todo (por esta vez).
+      setMyTopicsOnly(false);
+      setMyTopicsOff([]);
+      return;
+    }
+    setMyTopicsOff(nextOff);
+  };
+
   // Desde Explorar categorías: el feed ya filtrado por esa categoría (y su tipo).
   useEffect(() => {
     if (route?.params?.categoryPath == null) return;
-    if (route.params.categoryPch) setTema(route.params.categoryPch);
+    if (route.params.categoryPch) changeTema(route.params.categoryPch);
     setSelectedCategory(route.params.categoryPath);
     navigation.setParams({ categoryPath: undefined, categoryPch: undefined });
   }, [navigation, route?.params?.categoryPath, route?.params?.categoryPch]);
@@ -817,9 +972,10 @@ const TasksScreen = ({ navigation, route }) => {
     app_liked_only: selectedAppLikedOnly,
     admin_users_only: selectedAdminUsersOnly,
     as_user: viewAs?.id,
+    ...(myTopicsFeed ? { my_topics: true, topics_key: topicsKey, ...(myTopicsSubset ? { topics: myTopicsSubset } : {}) } : {}),
   }), [tema, selectedCategory, selectedStatus, selectedDateFilter, selectedSortBy,
       selectedFavoritesOnly, selectedFavoriteUsersOnly, selectedFollowedUsersOnly, selectedVerifiedUsersOnly, selectedRecommendedUsersOnly,
-      selectedAppLikedOnly, selectedAdminUsersOnly, viewAs]);
+      selectedAppLikedOnly, selectedAdminUsersOnly, viewAs, myTopicsFeed, topicsKey, myTopicsSubset]);
 
   // ─── React Query: Tareas ─────────────────────────────────────────────────
   const {
@@ -866,6 +1022,31 @@ const TasksScreen = ({ navigation, route }) => {
     setSharedTasks(freshSharedTasks);
   }, [freshSharedTasks]);
 
+  // ─── Lugar del feed por tema ─────────────────────────────────────────────
+  // Al cambiar de CONSEJOS / PETICIONES / HISTORIAS o quitar el tema, el feed vuelve al
+  // lugar donde se había quedado en ese tema (o arriba si es la primera vez).
+  const temaScrollRef = useRef({});
+  const pendingTemaScrollRef = useRef(null);
+  const selectTema = (next) => {
+    temaScrollRef.current[tema || 'todo'] = feedScrollOffsetRef.current;
+    pendingTemaScrollRef.current = temaScrollRef.current[next || 'todo'] ?? 0;
+    changeTema(next);
+  };
+  useEffect(() => {
+    const target = pendingTemaScrollRef.current;
+    if (target == null) return;
+    // Sin publicaciones guardadas de ese tema: se espera a que lleguen para no quedarse arriba.
+    if (target > 0 && freshTasks.length === 0) return;
+    pendingTemaScrollRef.current = null;
+    const restore = () => {
+      lastScrollYRef.current = target; // que el salto no esconda los temas de arriba
+      feedListRef.current?.scrollToOffset({ offset: target, animated: false });
+      feedScrollOffsetRef.current = target;
+      mainFeedScrollOffsetRef.current = target;
+    };
+    requestAnimationFrame(() => { restore(); requestAnimationFrame(restore); });
+  }, [freshTasks]);
+
   // Estado de loading unificado
   const loading = tasksQueryLoading;
   const isOnline = useIsOnline();
@@ -893,7 +1074,8 @@ const TasksScreen = ({ navigation, route }) => {
   }, [tasksRefetch, sharedRefetch]);
 
   // Aplicar filtros del FilterModal — invalida queries para forzar refetch
-  const applyFilters = useCallback((newFilters) => {
+  // Sin useCallback: necesita el modo y el tema actuales.
+  const applyFilters = (newFilters) => {
     setSelectedCategory(newFilters.category ?? '');
     setSelectedStatus(newFilters.status ?? '');
     setSelectedDateFilter(newFilters.date_filter ?? '');
@@ -905,8 +1087,23 @@ const TasksScreen = ({ navigation, route }) => {
     setSelectedRecommendedUsersOnly(newFilters.recommended_users_only ?? false);
     setSelectedAppLikedOnly(newFilters.app_liked_only ?? false);
     setSelectedAdminUsersOnly(newFilters.admin_users_only ?? false);
+    // Solo el filtro del Inicio general trae my_topics (los filtros guardados no lo cambian).
+    // Todo y Mis temas se guardan para la próxima vez; Siguiendo vale solo esta vez.
+    if ('my_topics' in newFilters) {
+      const mode = newFilters.followed_users_only ? 'siguiendo' : newFilters.my_topics ? 'temas' : 'todo';
+      const enteringMyTopics = mode === 'temas' && !myTopicsOnly;
+      feedModeTouchedRef.current = true;
+      setMyTopicsOnly(mode === 'temas');
+      if (mode !== 'siguiendo') persistStartMode(mode === 'temas' ? 'temas' : 'general');
+      // Elegir "Mis temas" es para verlos: se quita el tema o la categoría que estuviera elegida.
+      if (enteringMyTopics) {
+        changeTema('');
+        setSelectedCategory('');
+        setMyTopicsOff([]);
+      }
+    }
     setFilterModalVisible(false);
-  }, []);
+  };
 
 
   const fetchSearchResults = useCallback(async (query) => {
@@ -1003,6 +1200,8 @@ const TasksScreen = ({ navigation, route }) => {
   const activeCategoryPath = searchExpanded
     ? searchCategoryPath
     : selectedCategory.split(',').map(normalizeCategoryValue).filter(Boolean);
+  // Mis temas a la vista: elegidos arriba (CONSEJOS…) y en las categorías, en su lugar de siempre.
+  const showMyTopics = myTopicsFeed && !searchExpanded && feedTopics.length > 0;
   const categoriesWithSelectedSearchPath = useMemo(() => {
     const source = Array.isArray(availableCategories) ? [...availableCategories] : [];
     const paths = [
@@ -1034,6 +1233,17 @@ const TasksScreen = ({ navigation, route }) => {
     });
     return source;
   }, [availableCategories, activeCategoryPath.join(','), searchCustomPaths]);
+  // Mis temas que no son tipos ni están en el catálogo (los escribió la persona): también se ven.
+  const categoriesForRow = useMemo(() => {
+    if (!showMyTopics) return categoriesWithSelectedSearchPath;
+    const rootNames = new Set(categoriesWithSelectedSearchPath
+      .filter((category) => category && category.parent == null)
+      .map((category) => topicKey(category.name)));
+    const missing = feedTopics
+      .filter((topic) => !TYPE_TOPICS.includes(topicKey(topic)) && !rootNames.has(topicKey(topic)))
+      .map((topic) => ({ id: `my-topic-${topicKey(topic)}`, name: topic, parent: null }));
+    return missing.length ? [...categoriesWithSelectedSearchPath, ...missing] : categoriesWithSelectedSearchPath;
+  }, [showMyTopics, categoriesWithSelectedSearchPath, feedTopics]);
   const applySearchCategory = useCallback((rawValue) => {
     const value = normalizeCategoryValue(rawValue);
     if (!value) return;
@@ -1349,12 +1559,8 @@ const TasksScreen = ({ navigation, route }) => {
       if (userObj.username) {
         return userObj.username;
       }
-      // 3. Si no ha puesto nombre, usamos la primera parte de su email
-      if (userObj.email) {
-        return userObj.email.split('@')[0];
-      }
     }
-    // 4. Fallback final
+    // 3. Fallback final
     return item.username || 'Anónimo';
   };
 
@@ -1363,7 +1569,6 @@ const TasksScreen = ({ navigation, route }) => {
     if (!userObj) return 'Usuario';
     if (userObj.first_name) return `${userObj.first_name} ${userObj.last_name || ''}`.trim();
     if (userObj.username) return userObj.username;
-    if (userObj.email) return userObj.email.split('@')[0];
     return 'Usuario';
   };
 
@@ -1417,7 +1622,9 @@ const TasksScreen = ({ navigation, route }) => {
               />
               <Text style={styles.sharedByName}>compartió</Text>
             </View>
-            <Text style={styles.sharedDate}>{moment(shared.created_at).fromNow()}</Text>
+            <Text style={styles.sharedDate} accessibilityLabel={moment(shared.created_at).fromNow()}>
+              {shortTimeAgo(shared.created_at)}
+            </Text>
           </View>
           <FollowHeart userId={shared.shared_by?.id} username={getSharerName(shared.shared_by)} style={styles.sharedByHeart} />
           <TouchableOpacity onPress={() => openActionModal({...shared, isSharedTask: true})}>
@@ -1444,21 +1651,24 @@ const TasksScreen = ({ navigation, route }) => {
             </StoryRing>
             <View style={{ flex: 1 }}>
               <Text style={styles.taskTitle}>{task.title}</Text>
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-               <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+              <View style={styles.metaRow}>
+                <View style={styles.metaName}>
                   <TouchableUsername
                     username={getAuthorName(task)}
                     userId={task.user?.id}
                     userImage={getImageUrl(task.user?.user_image)}
                     navigation={navigation}
                     textStyle={[styles.taskUser, { color: getUserStatusColor(task.user) }]}
-                   
+                    style={styles.metaUser}
                   />
-              </View><Text style={{ fontSize: 12, color: '#999' }}>• {moment(task.created_at).fromNow()}</Text>
+                </View>
+                <Text style={styles.timeAgo} accessibilityLabel={moment(task.created_at).fromNow()}>
+                  • {shortTimeAgo(task.created_at)}
+                </Text>
               </View>
             </View>
-            <FollowHeart userId={task.user?.id} username={getAuthorName(task)} size={20} style={{ marginRight: 10 }} />
-            <TouchableOpacity onPress={() => openActionModal({ ...task, isSharedTask: false })}>
+            <FollowHeart userId={task.user?.id} username={getAuthorName(task)} size={20} style={styles.headerHeart} />
+            <TouchableOpacity onPress={() => openActionModal({ ...task, isSharedTask: false })} style={styles.headerAction}>
               <Ionicons name="ellipsis-vertical" size={20} color="#999" />
             </TouchableOpacity>
           </View>
@@ -1675,7 +1885,6 @@ const TasksScreen = ({ navigation, route }) => {
                   <Text style={styles.directoryResultText} numberOfLines={1}>
                     {profile.username || [profile.first_name, profile.last_name].filter(Boolean).join(' ') || 'Perfil'}
                   </Text>
-                  {profile.email ? <Text style={styles.directoryResultEmail} numberOfLines={1}>{profile.email}</Text> : null}
                 </TouchableOpacity>
               ))}
             </View>
@@ -1730,17 +1939,24 @@ const TasksScreen = ({ navigation, route }) => {
           { value: 'consejos', label: 'CONSEJOS' },
           { value: 'peticiones', label: 'PETICIONES' },
           { value: 'historias', label: 'HISTORIAS' },
-        ].map(({ value, label }) => (
-          <TouchableOpacity
-            key={value || 'all'}
-            style={[styles.temaBadge, tema === value && styles.temaBadgeActive]}
-            onPress={() => setTema(tema === value ? '' : value)}
-          >
-            <Text numberOfLines={1} adjustsFontSizeToFit style={[styles.temaBadgeText, tema === value && styles.temaBadgeTextActive]}>
-              {label}
-            </Text>
-          </TouchableOpacity>
-        ))}
+        ].map(({ value, label }) => {
+          // Con Mis temas, los tipos que son de mis temas se ven elegidos y se quitan/ponen al tocarlos.
+          const mine = showMyTopics && feedTopicKeys.has(value);
+          const active = mine ? activeMyTopicKeys.has(value) : tema === value;
+          return (
+            <TouchableOpacity
+              key={value || 'all'}
+              style={[styles.temaBadge, active && styles.temaBadgeActive]}
+              onPress={() => (mine ? toggleMyTopic(value) : selectTema(tema === value ? '' : value))}
+              accessibilityRole="button"
+              accessibilityState={{ selected: active }}
+            >
+              <Text numberOfLines={1} adjustsFontSizeToFit style={[styles.temaBadgeText, active && styles.temaBadgeTextActive]}>
+                {label}
+              </Text>
+            </TouchableOpacity>
+          );
+        })}
       </View>
 
 
@@ -1750,7 +1966,7 @@ const TasksScreen = ({ navigation, route }) => {
       <Animated.View onLayout={(e) => setStickyH(e.nativeEvent.layout.height)} style={[styles.stickyFilterZone, { transform: [{ translateY: stickyShiftY }] }]} {...filterPanResponder.panHandlers}>
       <CategoryHierarchy
         containerStyle={styles.stickyCategories}
-        availableCategories={categoriesWithSelectedSearchPath}
+        availableCategories={categoriesForRow}
         selectedCategoryPath={activeCategoryPath}
         onRemoveCategory={(value, level) => {
           if (value?.isSearchCategory && Array.isArray(value.searchPath)) {
@@ -1787,6 +2003,12 @@ const TasksScreen = ({ navigation, route }) => {
         }}
         showDescendants
         deselectable
+        leadingStatuses={isPetitionsPch(tema) ? PETITION_STATUSES : null}
+        myTopics={showMyTopics ? {
+          keys: feedTopics,
+          activeKeys: activeMyTopics,
+          onToggle: toggleMyTopic,
+        } : null}
         selectedStatus={searchExpanded ? searchStatus : selectedStatus}
         onStatusSelect={(status) => {
           if (searchExpanded) {
@@ -1808,7 +2030,8 @@ const TasksScreen = ({ navigation, route }) => {
           } else {
             setSelectedCategory(category);
           }
-          if (category.split(',')[0].trim().toLowerCase() !== 'grabar podcast') {
+          // En PETICIONES el estado va aparte del tema; en lo demás solo existe dentro de "Grabar Podcast".
+          if (!isPetitionsPch(tema) && category.split(',')[0].trim().toLowerCase() !== 'grabar podcast') {
             if (searchExpanded) {
               setSearchStatus('');
             } else {
@@ -1867,7 +2090,7 @@ const TasksScreen = ({ navigation, route }) => {
           <TopicTopSections
             navigation={navigation}
             onSelectTopic={(pch) => {
-              setTema(pch);
+              changeTema(pch);
               setSelectedSortBy('top_month');
               feedListRef.current?.scrollToOffset({ offset: 0, animated: true });
             }}
@@ -1932,6 +2155,13 @@ const TasksScreen = ({ navigation, route }) => {
         availableCategories={availableCategories}
         // ⚡ PCH activo para que el modal muestre/cree categorías de este tema
         currentPch={tema}
+        showFeedMode={isGeneralFeed && !viewAs}
+        currentMyTopics={myTopicsOnly}
+        feedTopics={feedTopics}
+        onEditTopics={(thenMode) => {
+          setFilterModalVisible(false);
+          setTopicsEditor({ firstTime: false, thenMode });
+        }}
         onApply={(filters) => {
           applyFilters(filters);
         }}
@@ -2013,6 +2243,15 @@ const TasksScreen = ({ navigation, route }) => {
         title={likesModalTitle}
       />
 
+      {/* Temas del Inicio: la primera vez que se entra y desde "Editar" en el filtro. */}
+      <TopicsOnboarding
+        visible={Boolean(topicsEditor)}
+        firstTime={Boolean(topicsEditor?.firstTime)}
+        initialTopics={feedTopics}
+        onClose={() => setTopicsEditor(null)}
+        onSaved={handleTopicsSaved}
+      />
+
       {/* MODAL DE ACCIONES (3 PUNTOS): mismo menú completo que usan los detalles */}
       <TaskActionsModal
         visible={actionModalVisible}
@@ -2031,6 +2270,12 @@ const TasksScreen = ({ navigation, route }) => {
           toggleProfileFavorite: handleToggleProfileFavorite,
           edit: handleEditTask,
           delete: handleDeleteTask,
+          // Oculta desde el menú: sale del feed (su dueño la sigue viendo en su perfil).
+          visibilityChanged: (updated) => {
+            if (!updated?.is_hidden) return;
+            setTasks(prev => prev.filter(t => t.id !== updated.id));
+            setSharedTasks(prev => prev.filter(s => s.task?.id !== updated.id));
+          },
           approvePodcast: handleApprovePodcast,
           toggleVerified: handleToggleVerified,
           toggleRecommended: handleToggleRecommended,
@@ -2115,7 +2360,6 @@ const styles = StyleSheet.create({
   directoryResults: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
   directoryResult: { flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 8, paddingVertical: 5, borderRadius: 12, backgroundColor: '#f8f9fa' },
   directoryResultText: { maxWidth: 140, color: '#343a40', fontSize: 12 },
-  directoryResultEmail: { maxWidth: 170, color: '#868e96', fontSize: 11 },
   searchInput: { 
     flex: 1, 
     height: 45, 
@@ -2142,7 +2386,15 @@ const styles = StyleSheet.create({
     boxShadow: '0px 1px 1.41px rgba(0,0,0,0.2)', // Para la web
     elevation: 2, // Para Android
   },
-  taskHeader: { flexDirection: 'row', alignItems: 'center', marginBottom: 12 },
+  // Avatar, corazón y 3 puntos arriba, a la altura del título (como en TaskPostCard).
+  taskHeader: { flexDirection: 'row', alignItems: 'flex-start', marginBottom: 12 },
+  headerHeart: { marginRight: 10, marginTop: 2 },
+  headerAction: { marginTop: 2 },
+  metaRow: { flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 2 },
+  metaName: { flexDirection: 'row', alignItems: 'center', gap: 4, flexShrink: 1, minWidth: 0 },
+  // Con poco espacio el nombre se corta con "…"; la insignia y el tiempo no se enciman.
+  metaUser: { flexShrink: 1, minWidth: 0 },
+  timeAgo: { fontSize: 12, color: '#999', flexShrink: 0 },
   avatar: { width: 38, height: 38, borderRadius: 19, marginRight: 12, backgroundColor: '#eee' },
   avatarWrap: { marginRight: 12 },
   avatarInRing: { marginRight: 0 },

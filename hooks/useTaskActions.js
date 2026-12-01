@@ -6,7 +6,6 @@ const userDisplayName = (userObj, fallback = 'Usuario') => {
   if (!userObj) return fallback;
   if (userObj.first_name) return `${userObj.first_name} ${userObj.last_name || ''}`.trim();
   if (userObj.username) return userObj.username;
-  if (userObj.email) return userObj.email.split('@')[0];
   return fallback;
 };
 
@@ -42,6 +41,7 @@ export default function useTaskActions({
   onShare,
   onEdit,
   onDeleted,
+  onAuthorBlocked,
 }) {
   const info = getActionTaskInfo(actionTask, currentUserId);
   const { isShared, sourceTask, targetUser } = info;
@@ -181,6 +181,13 @@ export default function useTaskActions({
     }
   }, [sourceTask?.id, refresh, close]);
 
+  // Se bloqueó a quien publicó: aquí ya no se puede ver (TaskDetail y las listas hacen lo mismo
+  // que si se borrara, sin decir que se borró).
+  const authorBlocked = useCallback(() => {
+    if (onAuthorBlocked) onAuthorBlocked(actionTask);
+    else refresh?.();
+  }, [onAuthorBlocked, refresh, actionTask]);
+
   const edit = useCallback(() => {
     close?.();
     if (onEdit) onEdit(actionTask);
@@ -225,6 +232,7 @@ export default function useTaskActions({
     toggleRecommended,
     toggleAppLike,
     approvePodcast,
+    authorBlocked,
     edit,
     delete: remove,
   };

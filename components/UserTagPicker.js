@@ -107,6 +107,7 @@ const UserTagPicker = ({ visible, onClose, selected = [], onChange, excludeIds =
               )}
               renderItem={({ item }) => {
                 const isSelected = selectedIds.includes(String(item.id));
+                const fullName = [item.first_name, item.last_name].filter(Boolean).join(' ');
                 const isFull = !isSelected && selected.length >= MAX_TAGS;
                 return (
                   <TouchableOpacity
@@ -116,12 +117,12 @@ const UserTagPicker = ({ visible, onClose, selected = [], onChange, excludeIds =
                     accessibilityRole="button"
                     accessibilityLabel={`${isSelected ? 'Quitar etiqueta' : 'Etiquetar'} @${item.username}`}
                   >
-                    {/* El correo al lado, para distinguir cuentas con usuarios parecidos. */}
+                    {/* El nombre al lado, para distinguir cuentas con usuarios parecidos. */}
                     <View style={styles.person}>
                       <NameWithBadges userId={item.id} style={styles.name} containerStyle={styles.nameRow}>
                         @{item.username}
                       </NameWithBadges>
-                      {item.email ? <Text style={styles.email} numberOfLines={1}>{item.email}</Text> : null}
+                      {fullName ? <Text style={styles.fullName} numberOfLines={1}>{fullName}</Text> : null}
                     </View>
                     <Ionicons
                       name={isSelected ? 'checkmark-circle' : 'ellipse-outline'}
@@ -166,7 +167,7 @@ const styles = StyleSheet.create({
   person: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 8 },
   nameRow: { flexShrink: 1 },
   name: { fontSize: 15, fontWeight: '600', color: '#343a40' },
-  email: { flexShrink: 1, fontSize: 12, color: '#868e96' },
+  fullName: { flexShrink: 1, fontSize: 12, color: '#868e96' },
 });
 
 export default UserTagPicker;

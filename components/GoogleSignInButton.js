@@ -23,7 +23,7 @@ const GoogleSignInButton = ({ onError }) => {
     api.post('auth/google/', { id_token: idToken })
       .then(async ({ data }) => {
         await saveAuthData(data);
-        signIn(data.access);
+        await signIn(data.access);
       })
       .catch((error) => {
         setBusy(false);

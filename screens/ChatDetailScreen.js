@@ -19,6 +19,10 @@ import { CommentAttachMenu } from '@components/CommentAttachments';
 import { TagChips } from '@components/MessageExtras';
 import FavoriteAportacionPicker from '@components/FavoriteAportacionPicker';
 import UserTagPicker from '@components/UserTagPicker';
+import { ReportContentModal } from '@components/ReportContentButton';
+import { useMyRelations } from '@hooks/useMyRelations';
+import { showError } from '../utils/adminActions';
+import { blockPerson, unblockPerson } from '../utils/blockActions';
 import { useMe } from '@hooks/useApi';
 import { getMediaExtension, getAssetMimeType, isVideoAsset } from '../utils/mediaUpload';
 import {
@@ -289,6 +293,11 @@ const ChatDetailScreen = ({ route, navigation }) => {
   translationsRef.current = translations;
   // "Hablar traducido": traducción en vivo al idioma elegido mientras escribes.
   const [isChatMenuVisible, setIsChatMenuVisible] = useState(false);
+  // Chat directo: reportar o bloquear a la otra persona (`chatId` es su id).
+  const { isBlocked } = useMyRelations();
+  const [reportVisible, setReportVisible] = useState(false);
+  const otherPerson = type === 'direct' ? { id: chatId, first_name: title } : null;
+  const chatBlocked = Boolean(otherPerson) && isBlocked(chatId);
   const [liveTranslateOn, setLiveTranslateOn] = useState(false);
   const [liveTargetLang, setLiveTargetLang] = useState(LIVE_TRANSLATE_DEFAULT_TARGET);
   const liveTargetLangRef = useRef(LIVE_TRANSLATE_DEFAULT_TARGET);
@@ -805,7 +814,8 @@ const ChatDetailScreen = ({ route, navigation }) => {
       setStoryReplyContext(null);
     } catch (error) {
       console.error('Error sending message:', error.response?.data || error.message);
-      Alert.alert('Error', error.response?.data?.error || 'No se pudo enviar el archivo.');
+      const data = error.response?.data;
+      showError('No se envió', data?.error || data?.detail || 'No se pudo enviar el mensaje. Inténtalo de nuevo.');
     }
   };
 
@@ -1006,6 +1016,14 @@ const ChatDetailScreen = ({ route, navigation }) => {
         );
       })() : null}
 
+      {chatBlocked ? (
+        <View style={styles.blockedBar}>
+          <Text style={styles.blockedText}>Bloqueaste a esta persona: no pueden escribirse.</Text>
+          <TouchableOpacity onPress={() => unblockPerson(otherPerson)} accessibilityRole="button">
+            <Text style={styles.blockedAction}>Desbloquear</Text>
+          </TouchableOpacity>
+        </View>
+      ) : (
       <View style={styles.inputContainer}>
         <CommentAttachMenu
           onPickAportacion={() => setAportacionPickerVisible(true)}
@@ -1029,6 +1047,9 @@ const ChatDetailScreen = ({ route, navigation }) => {
           disabled={!newMessage.trim() && !selectedImage && !storyReplyContext && !chatTags.length}
         >
           <Ionicons name="send" size={18} color="#fff" />
+        </TouchableOpacity>
+      </View>
+      )}
 
       <FavoriteAportacionPicker
         visible={aportacionPickerVisible}
@@ -1078,10 +1099,8 @@ const ChatDetailScreen = ({ route, navigation }) => {
           </View>
         </TouchableOpacity>
       </Modal>
-        </TouchableOpacity>
-      </View>
 
-      {/* MENÚ DEL CHAT (3 puntos): hablar traducido */}
+      {/* MENÚ DEL CHAT (3 puntos): hablar traducido, reportar y bloquear */}
       <Modal
         visible={isChatMenuVisible}
         transparent
@@ -1134,12 +1153,45 @@ const ChatDetailScreen = ({ route, navigation }) => {
                 ))}
               </View>
             ) : null}
+            {otherPerson ? (
+              <>
+                <TouchableOpacity
+                  style={styles.messageMenuOption}
+                  onPress={() => { setIsChatMenuVisible(false); setReportVisible(true); }}
+                >
+                  <Ionicons name="flag-outline" size={21} color="#495057" />
+                  <Text style={styles.messageMenuOptionText}>Reportar a esta persona</Text>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  style={styles.messageMenuOption}
+                  onPress={() => {
+                    setIsChatMenuVisible(false);
+                    if (chatBlocked) unblockPerson(otherPerson);
+                    else blockPerson(otherPerson);
+                  }}
+                >
+                  <Ionicons name="ban-outline" size={21} color="#e03131" />
+                  <Text style={[styles.messageMenuOptionText, styles.messageMenuDeleteText]}>
+                    {chatBlocked ? 'Desbloquear' : 'Bloquear'}
+                  </Text>
+                </TouchableOpacity>
+              </>
+            ) : null}
             <TouchableOpacity style={styles.messageMenuCancel} onPress={() => setIsChatMenuVisible(false)}>
               <Text style={styles.messageMenuCancelText}>Cerrar</Text>
             </TouchableOpacity>
           </View>
         </TouchableOpacity>
       </Modal>
+
+      {otherPerson ? (
+        <ReportContentModal
+          visible={reportVisible}
+          onClose={() => setReportVisible(false)}
+          targetType="user"
+          targetId={chatId}
+        />
+      ) : null}
 
       {/* MODAL DE INFORMACIÓN DEL GRUPO */}
       <Modal visible={isGroupModalVisible} animationType="slide" transparent={true}>
@@ -1377,6 +1429,9 @@ const styles = StyleSheet.create({
   removeImageBtn: { position: 'absolute', top: 5, left: 75, backgroundColor: '#fff', borderRadius: 12 },
 
   inputContainer: { flexDirection: 'row', padding: 12, backgroundColor: '#fff', borderTopWidth: 1, borderTopColor: '#eee', alignItems: 'flex-end', gap: 10 },
+  blockedBar: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'center', gap: 10, padding: 16, backgroundColor: '#fff', borderTopWidth: 1, borderTopColor: '#eee' },
+  blockedText: { color: '#495057', fontSize: 14, textAlign: 'center' },
+  blockedAction: { color: '#1c7ed6', fontSize: 14, fontWeight: '700' },
   chatTagsBar: { paddingHorizontal: 12, paddingTop: 6, backgroundColor: '#fff' },
   // Del alto del clip y del botón de enviar (36); crece si escribes varias líneas.
   input: { flex: 1, backgroundColor: '#f0f0f0', borderRadius: 18, paddingHorizontal: 14, paddingVertical: 8, minHeight: 36, maxHeight: 100, fontSize: 15 },

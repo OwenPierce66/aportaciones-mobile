@@ -10,7 +10,8 @@ import PetitionSupportersModal from './PetitionSupportersModal';
 /**
  * Lo recaudado por una petición, en el extremo derecho del pie de la tarjeta
  * (frente a impulsar, likes, comentar y compartir). Como los likes: el ícono
- * abre la hoja para apoyar y el número la lista de quienes apoyaron.
+ * abre la hoja para apoyar (y se pinta si ya apoyaste) y el número la lista de quienes
+ * apoyaron, con las mismas pestañas por insignia que la lista de likes.
  * Va como último hijo de la fila de estadísticas; `marginLeft: 'auto'` lo empuja a la derecha.
  * Solo se dibuja en peticiones.
  */
@@ -21,13 +22,20 @@ const PetitionSupportStat = ({ task, navigation }) => {
   const [listVisible, setListVisible] = useState(false);
   if (!task || !isPetition(task)) return null;
 
-  const supporters = total?.supporters_count || 0;
+  // Como el corazón de un like: el billete se pinta cuando yo ya apoyé.
+  const supportedByMe = Boolean(total?.supported_by_me);
   const isOwner = Boolean(me?.id) && String(task.user?.id || task.user) === String(me.id);
 
   return (
     <View style={styles.stat}>
-      <TouchableOpacity onPress={() => setSheetVisible(true)} accessibilityLabel="Apoyar monetariamente esta petición">
-        <Ionicons name={supporters ? 'cash' : 'cash-outline'} size={18} color="#2f9e44" />
+      {/* Tocar el billete es lo mismo que "Apoyar monetariamente" del menú de 3 puntos. */}
+      <TouchableOpacity
+        onPress={() => setSheetVisible(true)}
+        hitSlop={{ top: 10, bottom: 10, left: 10, right: 6 }}
+        accessibilityLabel="Apoyar monetariamente esta petición"
+        accessibilityState={{ selected: supportedByMe }}
+      >
+        <Ionicons name={supportedByMe ? 'cash' : 'cash-outline'} size={18} color={supportedByMe ? '#2f9e44' : '#999'} />
       </TouchableOpacity>
       <TouchableOpacity
         onPress={() => setListVisible(true)}

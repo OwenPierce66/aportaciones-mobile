@@ -65,8 +65,13 @@ const NOTIFICATION_COPY = {
   group_post_pending:           { icon: 'hourglass',         color: '#e67700', text: 'publicó en tu grupo y espera tu aprobación' },
   group_post_approved:          { icon: 'checkmark-circle',  color: '#2f9e44', text: 'aprobó tu publicación en el grupo' },
   group_post_rejected:          { icon: 'close-circle',      color: '#e03131', text: 'rechazó tu publicación en el grupo' },
+  payout_requested:             { icon: 'wallet',            color: '#2f9e44', text: 'pidió el pago de su saldo' },
+  payout_paid:                  { icon: 'wallet',            color: '#2f9e44', text: 'te envió el pago de tu saldo' },
+  payout_rejected:              { icon: 'alert-circle',      color: '#e03131', text: 'no pudo hacer el pago de tu saldo' },
   petition_support:             { icon: 'cash',              color: '#2f9e44', text: 'apoyó monetariamente tu petición 💵' },
   petition_top_month:          { icon: 'trending-up',       color: '#f59f00', text: 'Una petición entró al top 5 mensual' },
+  task_hidden_by_admin:         { icon: 'eye-off',           color: '#e67700', text: 'ocultó tu publicación (moderación). Tú la sigues viendo en tu perfil.' },
+  task_unhidden_by_admin:       { icon: 'eye',               color: '#2f9e44', text: 'volvió a publicar tu publicación.' },
   app_like_request:             { icon: 'heart-circle',      color: '#000',    text: 'le dio like como la App. ¿Le das like tú también?' },
   forum_post_like:              { icon: 'heart',             color: '#ff5d73', text: 'le dio me gusta a tu publicación del foro' },
   forum_reply:                  { icon: 'arrow-undo',        color: '#4dabf7', text: 'respondió a tu comentario del foro' },
@@ -268,6 +273,12 @@ const NotificationsScreen = ({ navigation }) => {
         navigation.getParent()?.navigate('Profile', {
           screen: 'ProfileMain', pop: true, params: { initialView: 'testimonials' },
         });
+        break;
+      case 'earnings':
+        navigation.getParent()?.navigate('Profile', { screen: 'Earnings' });
+        break;
+      case 'payout':
+        navigation.getParent()?.navigate('Profile', { screen: 'AdminCenter', params: { tab: 'payouts' } });
         break;
       case 'group':
         navigation.navigate('GroupDetail', { groupId: target.id });

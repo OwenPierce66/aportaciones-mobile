@@ -5,7 +5,9 @@ import {
 } from 'react-native';
 import api, { saveAuthData } from '@api';
 import { AuthContext } from '@app';
+import PrivacyLink from '@components/PrivacyLink';
 import GoogleSignInButton from '@components/GoogleSignInButton';
+import PasswordInput from '@components/PasswordInput';
 import { validateEmailOrUsername, validatePassword, runValidations } from '../utils/validation';
 
 const LoginScreen = ({ navigation, route }) => {
@@ -70,10 +72,22 @@ const LoginScreen = ({ navigation, route }) => {
       });
 
       await saveAuthData(response.data);
-      signIn(response.data.access);
+      await signIn(response.data.access);
 
     } catch (error) {
       if (error.name === 'CanceledError' || error.name === 'AbortError') return;
+
+      // Si el servidor no contestó o está caído, no es culpa de la contraseña.
+      if (!error.response) {
+        setServerError(error.code === 'ECONNABORTED'
+          ? 'El servidor tardó demasiado en responder. Intenta de nuevo.'
+          : 'No se pudo conectar con el servidor. Revisa tu conexión e intenta de nuevo en un momento.');
+        return;
+      }
+      if (error.response.status >= 500) {
+        setServerError('El servidor no está disponible en este momento. Intenta de nuevo en un momento.');
+        return;
+      }
 
       const backendData = error.response?.data;
       let message = 'No se pudo iniciar sesión. Revisa tus credenciales.';
@@ -122,11 +136,12 @@ const LoginScreen = ({ navigation, route }) => {
         {errors.email ? <Text style={styles.fieldError}>{errors.email}</Text> : null}
 
         {/* Contraseña */}
-        <TextInput
+        <PasswordInput
           ref={passwordRef}
           style={[styles.input, errors.password && styles.inputError]}
           placeholder="Contraseña"
-          secureTextEntry
+          textContentType="password"
+          autoComplete="current-password"
           value={password}
           onChangeText={(v) => { setPassword(v); clearFieldError('password'); }}
           returnKeyType="done"
@@ -164,6 +179,7 @@ const LoginScreen = ({ navigation, route }) => {
             <Text style={[styles.linkText, styles.linkAction]}>Regístrate</Text>
           </TouchableOpacity>
         </View>
+        <PrivacyLink />
       </ScrollView>
     </KeyboardAvoidingView>
   );

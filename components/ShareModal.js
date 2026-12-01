@@ -9,7 +9,6 @@ const resolveFavoriteUserName = (user) => {
   if (!user) return 'Usuario';
   if (user.username) return user.username;
   if (user.first_name || user.last_name) return `${user.first_name || ''} ${user.last_name || ''}`.trim();
-  if (user.email) return user.email.split('@')[0];
   return 'Usuario';
 };
 
@@ -32,9 +31,9 @@ const ShareModal = ({
 
   const getFavoriteUser = (favorite) => {
     if (!favorite || typeof favorite !== 'object') return null;
-    if (favorite.username || favorite.first_name || favorite.last_name || favorite.email) return favorite;
-    if (favorite.user && (favorite.user.username || favorite.user.first_name || favorite.user.last_name || favorite.user.email)) return favorite.user;
-    if (favorite.profile && (favorite.profile.username || favorite.profile.first_name || favorite.profile.last_name || favorite.profile.email)) return favorite.profile;
+    if (favorite.username || favorite.first_name || favorite.last_name) return favorite;
+    if (favorite.user && (favorite.user.username || favorite.user.first_name || favorite.user.last_name)) return favorite.user;
+    if (favorite.profile && (favorite.profile.username || favorite.profile.first_name || favorite.profile.last_name)) return favorite.profile;
     return favorite;
   };
 

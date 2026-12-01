@@ -63,7 +63,7 @@ const SharedCommentItem = ({
     if (c?.created_by?.first_name || c?.created_by?.last_name) {
       return `${c.created_by.first_name || ''} ${c.created_by.last_name || ''}`.trim();
     }
-    return c?.created_by?.username || c?.created_by?.email?.split('@')[0] || 'Anónimo';
+    return c?.created_by?.username || 'Anónimo';
   };
 
   return (
@@ -357,6 +357,7 @@ const SharedTaskDetailScreen = ({ route, navigation }) => {
       }
     },
     onDeleted: () => navigation.goBack(),
+    onAuthorBlocked: () => navigation.goBack(),
   });
 
   const handleShowSharedTaskLikes = () => {
@@ -561,7 +562,6 @@ const SharedTaskDetailScreen = ({ route, navigation }) => {
     if (!userObj) return 'Usuario';
     if (userObj.first_name) return `${userObj.first_name} ${userObj.last_name || ''}`.trim();
     if (userObj.username) return userObj.username;
-    if (userObj.email) return userObj.email.split('@')[0];
     return 'Usuario';
   };
 

@@ -11,6 +11,9 @@ import SupportAmountFields from './SupportAmountFields';
 import PlayPurchaseSheet from './PlayPurchaseSheet';
 import { SUPPORT_TIERS, USES_PLAY_BILLING } from '../utils/playBilling';
 
+// Lo mismo que dicen los términos de uso (sección Pagos).
+const WHO_RECEIVES = 'Lo recibe quien administra Aportaciones, no quien hizo la petición.';
+
 /**
  * Hoja para apoyar monetariamente una petición: un pago único (mínimo 10 MXN o
  * 1 USD) en Stripe Checkout. La puede usar quien creó la petición y cualquier otra persona.
@@ -78,6 +81,11 @@ const PetitionSupportSheet = ({ visible, onClose, task, isOwner = false }) => {
             error={error || serverError}
           />
 
+          <View style={styles.whoReceives}>
+            <Ionicons name="information-circle-outline" size={18} color="#495057" />
+            <Text style={styles.whoReceivesText}>{WHO_RECEIVES}</Text>
+          </View>
+
           <TouchableOpacity
             style={[styles.payButton, (error || isStarting) && styles.payButtonDisabled]}
             onPress={handlePay}
@@ -113,6 +121,8 @@ const styles = StyleSheet.create({
   headerText: { flex: 1 },
   title: { fontSize: 18, fontWeight: '800', color: '#222' },
   subtitle: { fontSize: 13, color: '#777', marginTop: 3 },
+  whoReceives: { flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: '#f1f3f5', borderRadius: 12, padding: 10, marginBottom: 12 },
+  whoReceivesText: { flex: 1, fontSize: 13, lineHeight: 18, color: '#343a40' },
   payButton: { height: 48, borderRadius: 14, backgroundColor: '#2f9e44', alignItems: 'center', justifyContent: 'center' },
   payButtonDisabled: { backgroundColor: '#adb5bd' },
   payText: { color: '#fff', fontSize: 15, fontWeight: '800' },
@@ -130,7 +140,7 @@ const PlayPetitionSupportSheet = ({ visible, onClose, task, isOwner = false }) =
       title="Apoyar petición"
       subtitle={`${task?.title ? `«${task.title}». ` : ''}${isOwner
         ? 'Es tu petición: lo que aportes también suma al total recaudado.'
-        : 'Tu aporte se suma al total recaudado de la petición.'}`}
+        : 'Tu aporte se suma al total recaudado de la petición.'} ${WHO_RECEIVES}`}
       options={SUPPORT_TIERS.map(({ tier, product }) => ({ key: product, tier }))}
       buttonLabel={(price) => `Apoyar con ${price}`}
       footnote="El pago se hace con Google Play. No se repite: es un solo cobro."

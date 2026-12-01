@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback, useContext, useMemo } from 'react';
+import React, { useState, useEffect, useCallback, useContext, useMemo, useRef } from 'react';
 import {
   View, Text, StyleSheet, TouchableOpacity, FlatList,
   ActivityIndicator, RefreshControl, Platform, Alert,
@@ -27,10 +27,14 @@ import CategoryHierarchy from '@components/CategoryHierarchy';
 import ProfileSubscription from '@components/ProfileSubscription';
 import PetitionSupportStat from '@components/PetitionSupportStat';
 import HiddenTaskBanner from '@components/HiddenTaskBanner';
+import { openPrivacyPolicy, openTerms } from '@components/PrivacyLink';
+import { blockPerson, personLabel, unblockPerson } from '../utils/blockActions';
 import UsernameNotice from '@components/UsernameNotice';
 import TestimonialCard from '@components/TestimonialCard';
 import { NameWithBadges } from '@components/UserBadges';
 import LanguagePickerModal from '@components/LanguagePickerModal';
+import TopicsOnboarding from '@components/TopicsOnboarding';
+import { normalizeStartMode, notifyFeedTopics, saveFeedStartMode } from '../utils/feedStartMode';
 import {
   useMe,
   useProfileSocial,
@@ -122,18 +126,26 @@ const ProfileScreen = ({ route, navigation }) => {
     refetch: refetchMe,
   } = useMe();
 
-  // Para perfiles ajenos, usamos los datos del route.params hasta tener algo mejor
-  const user = isCurrentUser
-    ? me
-    : { username: route?.params?.userName || '', user_image: route?.params?.userAvatar || null };
-
   const socialUserId = isCurrentUser ? me?.id : userId;
   const {
     data: socialStats,
     isLoading: socialLoading,
     isError: socialStatsError,
+    error: socialError,
     refetch: refetchSocial,
   } = useProfileSocial(socialUserId);
+
+  // Perfiles ajenos: lo que mandó la pantalla anterior y, si no mandó nada (p. ej. al
+  // abrirlo desde un enlace o una notificación), lo público que trae la consulta social.
+  const socialUser = socialStats?.user;
+  const user = isCurrentUser
+    ? me
+    : {
+      username: route?.params?.userName || socialUser?.username || '',
+      user_image: route?.params?.userAvatar || socialUser?.user_image || null,
+      first_name: socialUser?.first_name || '',
+      last_name: socialUser?.last_name || '',
+    };
   const [followUpdating, setFollowUpdating] = useState(false);
   // El corazón (seguir/favorito/anclar) y los botones de abajo muestran la misma relación.
   const { ready: relationsReady, getState: getRelationState, refresh: refreshRelations } = useMyRelations();
@@ -413,6 +425,68 @@ const ProfileScreen = ({ route, navigation }) => {
       notify('Error', 'No se pudo cambiar. Intenta de nuevo.');
     } finally {
       setFeedSaving(false);
+    }
+  };
+
+  // Con qué empieza el Inicio: General (todo) o Mis temas (ver utils/feedStartMode.js).
+  // Se lee al entrar al perfil propio y cada vez que se abre el menú.
+  const [feedPrefs, setFeedPrefs] = useState({ topics: null, startMode: 'general' });
+  const [feedPrefsSaving, setFeedPrefsSaving] = useState(false);
+  const [startTopicsEditor, setStartTopicsEditor] = useState(null); // null | { thenTemas }
+  const feedPrefsLoadedRef = useRef(false);
+  useEffect(() => {
+    if (!isCurrentUser || (!profileMenuVisible && feedPrefsLoadedRef.current)) return undefined;
+    let alive = true;
+    api.get('feed-topics/')
+      .then(({ data }) => {
+        if (!alive) return;
+        feedPrefsLoadedRef.current = true;
+        setFeedPrefs({
+          topics: Array.isArray(data?.topics) ? data.topics : null,
+          startMode: normalizeStartMode(data?.start_mode),
+        });
+      })
+      .catch(() => {});
+    return () => { alive = false; };
+  }, [isCurrentUser, profileMenuVisible]);
+  const hasFeedTopics = Array.isArray(feedPrefs.topics) && feedPrefs.topics.length > 0;
+
+  const saveStartMode = async (mode) => {
+    const previous = feedPrefs.startMode;
+    setFeedPrefs((current) => ({ ...current, startMode: mode }));
+    setFeedPrefsSaving(true);
+    try {
+      setFeedPrefs(await saveFeedStartMode(mode));
+    } catch {
+      setFeedPrefs((current) => ({ ...current, startMode: previous }));
+      notify('Error', 'No se pudo cambiar cómo empieza tu Inicio. Intenta de nuevo.');
+    } finally {
+      setFeedPrefsSaving(false);
+    }
+  };
+
+  const chooseStartMode = (mode) => {
+    if (feedPrefsSaving) return;
+    // Sin temas elegidos, "Mis temas" primero pide elegirlos.
+    if (mode === 'temas' && !hasFeedTopics) {
+      setProfileMenuVisible(false);
+      setStartTopicsEditor({ thenTemas: true });
+      return;
+    }
+    if (mode !== feedPrefs.startMode) saveStartMode(mode);
+  };
+
+  const handleStartTopicsSaved = (topics) => {
+    const thenTemas = Boolean(startTopicsEditor?.thenTemas);
+    setStartTopicsEditor(null);
+    setFeedPrefs((current) => ({ ...current, topics }));
+    if (topics.length && (thenTemas || feedPrefs.startMode === 'temas')) {
+      saveStartMode('temas');
+    } else if (!topics.length && feedPrefs.startMode === 'temas') {
+      // Sin temas no hay "Mis temas": vuelve a empezar en General.
+      saveStartMode('general');
+    } else {
+      notifyFeedTopics(topics);
     }
   };
 
@@ -740,7 +814,8 @@ const ProfileScreen = ({ route, navigation }) => {
               ? `${user.first_name} ${user.last_name || ''}`
               : user?.username || 'Usuario'}
           </NameWithBadges>
-          <Text style={styles.profileEmail}>{user?.email}</Text>
+          {/* Solo en tu perfil: los demás no reciben tu correo. */}
+          {isCurrentUser && user?.email ? <Text style={styles.profileEmail}>{user.email}</Text> : null}
           {isCurrentUser && (user?.is_staff || user?.is_superuser) ? (
             <View style={styles.adminBadge}>
               <Ionicons name="shield-checkmark" size={14} color="#fff" />
@@ -1011,6 +1086,55 @@ const ProfileScreen = ({ route, navigation }) => {
   // ── Loading inicial ───────────────────────────────────────────────────────
   const isInitialLoading = (isCurrentUser && meLoading) || (tasksLoading && !tasksData);
 
+  // El nombre que manda la pantalla anterior puede no ser su usuario: el @ solo con el del servidor.
+  const thisPerson = { first_name: user?.username, ...socialUser, id: socialUserId };
+  const isBlockedByMe = !isCurrentUser && Boolean(socialStats?.is_blocked);
+  // 404: la cuenta ya no existe o hay un bloqueo (no se dice cuál).
+  const isUnavailable = !isCurrentUser && !isBlockedByMe && socialError?.response?.status === 404;
+
+  if (isBlockedByMe || isUnavailable) {
+    return (
+      <View style={styles.container}>
+        <View style={styles.topBar}>
+          <TouchableOpacity
+            onPress={() => (navigation.canGoBack() ? navigation.goBack() : navigation.navigate('HomeMain'))}
+            style={styles.backBtn}
+            accessibilityLabel="Regresar"
+          >
+            <Ionicons name="arrow-back" size={24} color="#333" />
+          </TouchableOpacity>
+          <Text style={styles.topBarTitle}>Perfil</Text>
+        </View>
+        <View style={styles.unavailable}>
+          <Ionicons name={isBlockedByMe ? 'ban-outline' : 'person-outline'} size={52} color="#adb5bd" />
+          <Text style={styles.unavailableTitle}>
+            {isBlockedByMe ? `Bloqueaste a ${personLabel(thisPerson)}` : 'Este perfil no está disponible'}
+          </Text>
+          <Text style={styles.unavailableText}>
+            {isBlockedByMe
+              ? 'No ves lo que publica y no pueden escribirse. Al desbloquear, podrán volver a seguirse.'
+              : 'Puede que la cuenta ya no exista o que no puedas verla.'}
+          </Text>
+          {isBlockedByMe ? (
+            <>
+              <TouchableOpacity
+                style={styles.unblockButton}
+                onPress={() => unblockPerson(thisPerson)}
+                accessibilityRole="button"
+              >
+                <Text style={styles.unblockButtonText}>Desbloquear</Text>
+              </TouchableOpacity>
+              <View style={styles.unavailableReport}>
+                <ReportContentButton targetType="user" targetId={socialUserId} />
+                <Text style={styles.unavailableText}>Reportar esta cuenta</Text>
+              </View>
+            </>
+          ) : null}
+        </View>
+      </View>
+    );
+  }
+
   // ── Render ────────────────────────────────────────────────────────────────
   return (
     <View style={styles.container}>
@@ -1102,6 +1226,52 @@ const ProfileScreen = ({ route, navigation }) => {
               </TouchableOpacity>
             )}
             {isCurrentUser ? (
+              <View style={styles.startModeBlock}>
+                <View style={styles.startModeHeader}>
+                  <Ionicons name="home-outline" size={20} color="#4dabf7" />
+                  <Text style={styles.profileMenuText}>Empezar el Inicio en</Text>
+                </View>
+                <View style={styles.startModeRow}>
+                  {[
+                    ['general', 'General', 'globe-outline'],
+                    ['temas', 'Mis temas', 'pricetags-outline'],
+                  ].map(([mode, label, icon]) => {
+                    const active = feedPrefs.startMode === mode && (mode === 'general' || hasFeedTopics);
+                    return (
+                      <TouchableOpacity
+                        key={mode}
+                        style={[styles.startModePill, active && styles.startModePillActive]}
+                        onPress={() => chooseStartMode(mode)}
+                        disabled={feedPrefsSaving}
+                        accessibilityRole="radio"
+                        accessibilityState={{ checked: active, disabled: feedPrefsSaving }}
+                        accessibilityLabel={`Empezar el Inicio en ${label}`}
+                      >
+                        <Ionicons name={icon} size={16} color={active ? '#fff' : '#1864ab'} />
+                        <Text style={[styles.startModePillText, active && styles.startModePillTextActive]}>{label}</Text>
+                      </TouchableOpacity>
+                    );
+                  })}
+                </View>
+                <Text style={styles.startModeHint} numberOfLines={2}>
+                  {feedPrefs.startMode === 'temas' && hasFeedTopics
+                    ? `Al abrir la app ves solo: ${feedPrefs.topics.join(', ')}`
+                    : 'Al abrir la app ves todas las aportaciones.'}
+                </Text>
+                {hasFeedTopics ? (
+                  <TouchableOpacity
+                    onPress={() => {
+                      setProfileMenuVisible(false);
+                      setStartTopicsEditor({ thenTemas: false });
+                    }}
+                    accessibilityLabel="Editar mis temas"
+                  >
+                    <Text style={styles.startModeEdit}>Editar mis temas</Text>
+                  </TouchableOpacity>
+                ) : null}
+              </View>
+            ) : null}
+            {isCurrentUser ? (
               <>
             <TouchableOpacity style={styles.profileMenuOption} onPress={openFavoriteFeed}>
               <Ionicons name="star-outline" size={20} color="#f59f00" />
@@ -1141,6 +1311,16 @@ const ProfileScreen = ({ route, navigation }) => {
               style={styles.profileMenuOption}
               onPress={() => {
                 setProfileMenuVisible(false);
+                navigation.getParent()?.navigate('Profile', { screen: 'Earnings' });
+              }}
+            >
+              <Ionicons name="wallet-outline" size={20} color="#2f9e44" />
+              <Text style={styles.profileMenuText}>Mi saldo</Text>
+            </TouchableOpacity>
+            <TouchableOpacity
+              style={styles.profileMenuOption}
+              onPress={() => {
+                setProfileMenuVisible(false);
                 navigation.navigate('PetitionSupports');
               }}
             >
@@ -1170,6 +1350,36 @@ const ProfileScreen = ({ route, navigation }) => {
             <TouchableOpacity style={styles.profileMenuOption} onPress={handleLogout}>
               <Ionicons name="log-out-outline" size={20} color="#ff6b6b" />
               <Text style={styles.profileMenuText}>Cerrar sesión</Text>
+            </TouchableOpacity>
+            <TouchableOpacity
+              style={styles.profileMenuOption}
+              onPress={() => {
+                setProfileMenuVisible(false);
+                navigation.navigate('BlockedPeople');
+              }}
+            >
+              <Ionicons name="ban-outline" size={20} color="#e03131" />
+              <Text style={styles.profileMenuText}>Personas bloqueadas</Text>
+            </TouchableOpacity>
+            <TouchableOpacity
+              style={styles.profileMenuOption}
+              onPress={() => {
+                setProfileMenuVisible(false);
+                openPrivacyPolicy();
+              }}
+            >
+              <Ionicons name="shield-checkmark-outline" size={20} color="#4dabf7" />
+              <Text style={styles.profileMenuText}>Política de privacidad</Text>
+            </TouchableOpacity>
+            <TouchableOpacity
+              style={styles.profileMenuOption}
+              onPress={() => {
+                setProfileMenuVisible(false);
+                openTerms();
+              }}
+            >
+              <Ionicons name="document-text-outline" size={20} color="#4dabf7" />
+              <Text style={styles.profileMenuText}>Términos de uso</Text>
             </TouchableOpacity>
             <TouchableOpacity
               style={styles.profileMenuOption}
@@ -1271,6 +1481,17 @@ const ProfileScreen = ({ route, navigation }) => {
                 >
                   <Ionicons name="cash-outline" size={20} color="#2f9e44" />
                   <Text style={styles.profileMenuText}>Apoyos a peticiones de {user?.username || 'este perfil'}</Text>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  style={styles.profileMenuOption}
+                  onPress={() => {
+                    setProfileMenuVisible(false);
+                    blockPerson(thisPerson);
+                  }}
+                  disabled={!socialUserId}
+                >
+                  <Ionicons name="ban-outline" size={20} color="#e03131" />
+                  <Text style={[styles.profileMenuText, styles.profileMenuDanger]}>Bloquear a {personLabel(thisPerson)}</Text>
                 </TouchableOpacity>
               </>
             ) : null}
@@ -1378,7 +1599,16 @@ const ProfileScreen = ({ route, navigation }) => {
       </Modal>
 
       {isCurrentUser ? (
-        <LanguagePickerModal visible={languageModalVisible} onClose={() => setLanguageModalVisible(false)} />
+        <>
+          <LanguagePickerModal visible={languageModalVisible} onClose={() => setLanguageModalVisible(false)} />
+          {/* "Mis temas" del menú: elegir o editar los temas del Inicio. */}
+          <TopicsOnboarding
+            visible={Boolean(startTopicsEditor)}
+            initialTopics={feedPrefs.topics || []}
+            onClose={() => setStartTopicsEditor(null)}
+            onSaved={handleStartTopicsSaved}
+          />
+        </>
       ) : null}
 
       {/* Filtros */}
@@ -1588,6 +1818,22 @@ const styles = StyleSheet.create({
   profileMenuCard: { backgroundColor: '#fff', borderRadius: 12, padding: 6, minWidth: 220, elevation: 6 },
   profileMenuOption: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 12, paddingVertical: 12, gap: 8 },
   profileMenuText: { color: '#333', fontSize: 14, fontWeight: '600' },
+  profileMenuDanger: { color: '#e03131' },
+  unavailable: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 32, gap: 10 },
+  unavailableTitle: { fontSize: 18, fontWeight: '800', color: '#333', textAlign: 'center' },
+  unavailableText: { fontSize: 14, lineHeight: 20, color: '#868e96', textAlign: 'center' },
+  unavailableReport: { flexDirection: 'row', alignItems: 'center', marginTop: 6 },
+  unblockButton: { minHeight: 44, justifyContent: 'center', paddingHorizontal: 24, borderRadius: 22, backgroundColor: '#1c7ed6', marginTop: 8 },
+  unblockButtonText: { color: '#fff', fontSize: 15, fontWeight: '700' },
+  startModeBlock: { paddingHorizontal: 12, paddingVertical: 10, borderTopWidth: 1, borderBottomWidth: 1, borderColor: '#f1f3f5', gap: 8 },
+  startModeHeader: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  startModeRow: { flexDirection: 'row', gap: 8 },
+  startModePill: { flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, paddingVertical: 8, paddingHorizontal: 10, borderRadius: 18, borderWidth: 1, borderColor: '#a5d8ff', backgroundColor: '#e7f5ff' },
+  startModePillActive: { backgroundColor: '#1c7ed6', borderColor: '#1c7ed6' },
+  startModePillText: { color: '#1864ab', fontSize: 13, fontWeight: '700' },
+  startModePillTextActive: { color: '#fff' },
+  startModeHint: { color: '#868e96', fontSize: 12, maxWidth: 260 },
+  startModeEdit: { color: '#1c7ed6', fontSize: 13, fontWeight: '700' },
   profileMenuSection: { color: '#868e96', fontSize: 11, fontWeight: '700', textTransform: 'uppercase', marginTop: 6, paddingHorizontal: 12, paddingTop: 8, borderTopWidth: 1, borderTopColor: '#f1f3f5' },
   appFilterSection: { marginBottom: 6 },
   appFilterTitle: { marginHorizontal: 16, fontSize: 13, fontWeight: '800', color: '#555' },

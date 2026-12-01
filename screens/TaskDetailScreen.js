@@ -66,9 +66,9 @@ const CommentItem = ({ comment, depth = 0, onReply, onLike, onLikeLongPress, onD
       if (userObj.first_name) {
         return `${userObj.first_name} ${userObj.last_name || ''}`.trim();
       }
-      // 2. Si no ha puesto nombre, usamos la primera parte de su email
-      if (userObj.email) {
-        return userObj.email.split('@')[0];
+      // 2. Si no ha puesto nombre, su nombre de usuario
+      if (userObj.username) {
+        return userObj.username;
       }
     }
     // 3. Fallback final
@@ -386,6 +386,8 @@ const TaskDetailScreen = ({ route, navigation }) => {
   // ─── React Query para data inicial ─────────────────────────────────────────
   // Anterior / siguiente recomendado: el autor los elige desde aquí ('previous' | 'next').
   const [seriesPicker, setSeriesPicker] = useState(null);
+  // Ver solo los comentarios con una aportación adjunta (el contador arriba de "Comentarios").
+  const [onlyAportacionComments, setOnlyAportacionComments] = useState(Boolean(route?.params?.onlyAportacionComments));
   const { data: taskData, isLoading: loading, refetch: refetchTask } = useTaskDetail(taskId);
   const {
     data: commentsData,
@@ -394,7 +396,7 @@ const TaskDetailScreen = ({ route, navigation }) => {
     hasNextPage: hasMoreComments,
     isFetchingNextPage: isFetchingMoreComments,
     remaining: remainingComments,
-  } = useTaskComments(taskId);
+  } = useTaskComments(taskId, { withAportacion: onlyAportacionComments });
   const { data: me } = useMe();
   const { data: adminData } = useIsAdmin();
 
@@ -489,7 +491,11 @@ const TaskDetailScreen = ({ route, navigation }) => {
         if (commentMedia) await api.post(`tasks/${taskId}/comments/`, body, { timeout: UPLOAD_TIMEOUT_MS });
         else await api.post(`tasks/${taskId}/comments/`, body);
         // ⚡ ACTUALIZACIÓN OPTIMISTA: Incrementamos el conteo global al instante
-        setTask(prev => prev ? { ...prev, comments_count: (prev.comments_count || 0) + 1 } : prev);
+        setTask(prev => prev ? {
+          ...prev,
+          comments_count: (prev.comments_count || 0) + 1,
+          aportacion_comments_count: (prev.aportacion_comments_count || 0) + (attachedAportacion?.id ? 1 : 0),
+        } : prev);
       }
 
       resetComposer();
@@ -651,10 +657,6 @@ const TaskDetailScreen = ({ route, navigation }) => {
     if (task.username) {
       return task.username;
     }
-    // 3. Fallback al inicio del correo electrónico
-    if (task.user?.email) {
-      return task.user.email.split('@')[0];
-    }
     
     return 'Anónimo';
   };
@@ -683,6 +685,7 @@ const TaskDetailScreen = ({ route, navigation }) => {
       Alert.alert('Éxito', 'Tarea eliminada.');
       navigation.goBack();
     },
+    onAuthorBlocked: () => navigation.goBack(),
   });
 
   // ⚡ HELPER PARA EXTRAER EL AVATAR DEL AUTOR DE LA TAREA PRINCIPAL
@@ -734,6 +737,7 @@ const TaskDetailScreen = ({ route, navigation }) => {
           <TaskPostCard
             task={task}
             navigation={navigation}
+            showAportacionComments={false}
             tema={task.pch || ''}
             carouselWidth={carouselWidth}
             onAvatarPress={handleShowProfileLikes}
@@ -859,9 +863,32 @@ const TaskDetailScreen = ({ route, navigation }) => {
         />
         {/* SECCIÓN DE COMENTARIOS */}
         <View style={styles.commentsSection}>
-          <Text style={styles.sectionTitle}>Comentarios</Text>
+          {task.aportacion_comments_count ? (
+            <TouchableOpacity
+              style={[styles.aportacionCount, onlyAportacionComments && styles.aportacionCountActive]}
+              onPress={() => setOnlyAportacionComments((value) => !value)}
+              accessibilityRole="button"
+              accessibilityState={{ selected: onlyAportacionComments }}
+              accessibilityLabel={onlyAportacionComments ? 'Ver todos los comentarios' : 'Ver solo los comentarios con aportación'}
+            >
+              <Ionicons name="attach" size={16} color={onlyAportacionComments ? '#fff' : '#845ef7'} />
+              <Text style={[styles.aportacionCountText, onlyAportacionComments && styles.aportacionCountTextActive]}>
+                {task.aportacion_comments_count === 1
+                  ? '1 comentario con aportación'
+                  : `${task.aportacion_comments_count} comentarios con aportación`}
+              </Text>
+              <Text style={[styles.aportacionCountAction, onlyAportacionComments && styles.aportacionCountTextActive]}>
+                {onlyAportacionComments ? 'Ver todos' : 'Ver'}
+              </Text>
+            </TouchableOpacity>
+          ) : null}
+          <Text style={styles.sectionTitle}>
+            {onlyAportacionComments ? 'Comentarios con aportación' : 'Comentarios'}
+          </Text>
           {comments.length === 0 ? (
-            <Text style={styles.noComments}>No hay comentarios aún. ¡Sé el primero!</Text>
+            <Text style={styles.noComments}>
+              {onlyAportacionComments ? 'Ningún comentario lleva una aportación.' : 'No hay comentarios aún. ¡Sé el primero!'}
+            </Text>
           ) : (
             comments.map(comment => (
               <CommentItem 
@@ -1139,6 +1166,14 @@ const styles = StyleSheet.create({
   seriesTitle: { fontSize: 13, fontWeight: '700', color: '#343a40' },
   commentsSection: { padding: 16, paddingBottom: 40 },
   sectionTitle: { fontSize: 18, fontWeight: 'bold', color: '#333', marginBottom: 16 },
+  aportacionCount: {
+    flexDirection: 'row', alignItems: 'center', alignSelf: 'flex-start', gap: 6, marginBottom: 12,
+    paddingHorizontal: 12, paddingVertical: 7, borderRadius: 16, backgroundColor: '#f3f0ff', borderWidth: 1, borderColor: '#e5dbff',
+  },
+  aportacionCountActive: { backgroundColor: '#845ef7', borderColor: '#845ef7' },
+  aportacionCountText: { fontSize: 13, fontWeight: '700', color: '#5f3dc4' },
+  aportacionCountAction: { fontSize: 12, fontWeight: '800', color: '#845ef7', marginLeft: 4 },
+  aportacionCountTextActive: { color: '#fff' },
   noComments: { textAlign: 'center', color: '#999', marginTop: 20 },
   loadMoreComments: { alignSelf: 'center', marginTop: 12, paddingVertical: 10, paddingHorizontal: 20, borderRadius: 20, backgroundColor: '#eef6ff', minWidth: 190, alignItems: 'center' },
   loadMoreCommentsText: { color: '#4dabf7', fontWeight: '700', fontSize: 13 },

@@ -5,6 +5,7 @@ import {
 import { Ionicons } from '@expo/vector-icons';
 import { useIsFocused } from '@react-navigation/native';
 import moment from 'moment';
+import { shortTimeAgo } from '../utils/shortTimeAgo';
 import { Image } from 'expo-image';
 import Video from './Video';
 import Slider from '@react-native-community/slider';
@@ -56,7 +57,6 @@ export const getAuthorName = (item) => {
   if (userObj) {
     if (userObj.first_name) return `${userObj.first_name} ${userObj.last_name || ''}`.trim();
     if (userObj.username) return userObj.username;
-    if (userObj.email) return userObj.email.split('@')[0];
   }
   return item?.username || 'Anónimo';
 };
@@ -349,6 +349,8 @@ const TaskPostCard = ({
   onOpenSubMediaInReels,
   stats,
   showTopComment = false,
+  // "N comentarios con aportación" (el detalle lo muestra arriba de sus comentarios).
+  showAportacionComments = true,
 }) => {
   const [localSection, setLocalSection] = useState('subtasks');
   // Comentarios agregados o borrados desde el comentario destacado (hasta que la tarea se recargue).
@@ -419,17 +421,21 @@ const TaskPostCard = ({
         </StoryRing>
         <View style={{ flex: 1 }}>
           <Text style={styles.taskTitle}>{task.title}</Text>
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+          <View style={styles.metaRow}>
+            <View style={styles.metaName}>
               <TouchableUsername
                 username={getAuthorName(task)}
                 userId={task.user?.id}
                 userImage={getImageUrl(task.user?.user_image)}
                 navigation={navigation}
                 textStyle={[styles.taskUser, { color: getUserStatusColor(task.user) }]}
+                style={styles.metaUser}
               />
             </View>
-            <Text style={{ fontSize: 12, color: '#999' }}>• {moment(task.created_at).fromNow()}</Text>
+            {/* Corto ("8d"); el lector de pantalla dice la fecha completa. */}
+            <Text style={styles.timeAgo} accessibilityLabel={moment(task.created_at).fromNow()}>
+              • {shortTimeAgo(task.created_at)}
+            </Text>
           </View>
           {task.group_info ? (
             <TouchableOpacity
@@ -465,7 +471,7 @@ const TaskPostCard = ({
         </View>
         <FollowHeart userId={task.user?.id} username={getAuthorName(task)} size={20} style={styles.headerHeart} />
         {onOpenActions ? (
-          <TouchableOpacity onPress={() => onOpenActions(task)} accessibilityLabel="Más opciones">
+          <TouchableOpacity onPress={() => onOpenActions(task)} accessibilityLabel="Más opciones" style={styles.headerAction}>
             <Ionicons name="ellipsis-vertical" size={20} color="#999" />
           </TouchableOpacity>
         ) : null}
@@ -536,6 +542,23 @@ const TaskPostCard = ({
         </View>
       </View>
 
+      {/* Cuántos comentarios llevan una aportación adjunta: abre el detalle con solo esos. */}
+      {showAportacionComments && shown.aportacion_comments_count && navigation ? (
+        <TouchableOpacity
+          style={styles.aportacionComments}
+          onPress={() => navigation.push('TaskDetail', { taskId: task.id, onlyAportacionComments: true })}
+          accessibilityRole="button"
+          accessibilityLabel={`Ver ${shown.aportacion_comments_count} comentarios con aportación`}
+        >
+          <Ionicons name="attach" size={15} color="#845ef7" />
+          <Text style={styles.aportacionCommentsText}>
+            {shown.aportacion_comments_count === 1
+              ? '1 comentario con aportación'
+              : `${shown.aportacion_comments_count} comentarios con aportación`}
+          </Text>
+        </TouchableOpacity>
+      ) : null}
+
       {/* Comentario con más interacción (y su mejor respuesta), con me gusta, responder y comentar aquí. */}
       {showTopComment ? (
         <TopCommentPreview
@@ -604,8 +627,15 @@ const styles = StyleSheet.create({
     boxShadow: '0px 1px 1.41px rgba(0,0,0,0.2)',
     elevation: 2,
   },
-  taskHeader: { flexDirection: 'row', alignItems: 'center', marginBottom: 12 },
-  headerHeart: { marginRight: 10 },
+  // Avatar, corazón y 3 puntos arriba, a la altura del título (no centrados si el título es largo).
+  taskHeader: { flexDirection: 'row', alignItems: 'flex-start', marginBottom: 12 },
+  headerHeart: { marginRight: 10, marginTop: 2 },
+  headerAction: { marginTop: 2 },
+  metaRow: { flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 2 },
+  metaName: { flexDirection: 'row', alignItems: 'center', gap: 4, flexShrink: 1, minWidth: 0 },
+  // Con poco espacio el nombre se corta con "…"; la insignia y el tiempo no se enciman.
+  metaUser: { flexShrink: 1, minWidth: 0 },
+  timeAgo: { fontSize: 12, color: '#999', flexShrink: 0 },
   groupChip: { flexDirection: 'row', alignItems: 'center', gap: 4, alignSelf: 'flex-start', marginTop: 4, paddingHorizontal: 8, paddingVertical: 3, borderRadius: 10, backgroundColor: '#e7f5ff', maxWidth: '100%' },
   groupChipText: { fontSize: 11, fontWeight: '700', color: '#1971c2', flexShrink: 1 },
   testimonialChip: { backgroundColor: '#f3f0ff' },
@@ -659,6 +689,8 @@ const styles = StyleSheet.create({
   statsContainer: { flexDirection: 'row', gap: 20 },
   stat: { flexDirection: 'row', alignItems: 'center', gap: 5 },
   statText: { fontSize: 13, color: '#666', fontWeight: '600' },
+  aportacionComments: { flexDirection: 'row', alignItems: 'center', gap: 5, alignSelf: 'flex-start', marginTop: 8, paddingHorizontal: 4, paddingVertical: 4 },
+  aportacionCommentsText: { fontSize: 13, fontWeight: '700', color: '#5f3dc4' },
 });
 
 export default TaskPostCard;

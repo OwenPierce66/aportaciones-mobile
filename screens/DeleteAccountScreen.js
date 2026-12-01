@@ -25,6 +25,7 @@ const CONSEQUENCES = [
   'Tus conversaciones y los archivos que subiste.',
   'Las suscripciones que pagas o recibes: se cancelan al momento y ya no se cobran.',
   'Los grupos que creaste pasan a otro integrante, sin tus publicaciones.',
+  'El saldo que no hayas pedido: si tienes por cobrar, pide antes tu pago en «Mi saldo».',
 ];
 
 const DeleteAccountScreen = ({ navigation }) => {

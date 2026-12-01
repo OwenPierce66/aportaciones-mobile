@@ -1106,7 +1106,15 @@ Puedes apoyarla después desde el menú de 3 puntos.`,
       </View>
       )}
 
-      {groupId || testimonialFor ? null : (
+      {groupId || testimonialFor ? null : editTask?.hidden_by_admin ? (
+      <View style={styles.sectionContainer}>
+        <Text style={styles.sectionTitle}>¿Cómo la quieres compartir?</Text>
+        {/* La ocultó la moderación: se guarda oculta y solo un admin la vuelve a publicar. */}
+        <Text style={styles.visibilityHint}>
+          Un administrador ocultó esta publicación. Puedes editarla, pero solo un administrador puede volver a publicarla.
+        </Text>
+      </View>
+      ) : (
       <View style={styles.sectionContainer}>
         <Text style={styles.sectionTitle}>¿Cómo la quieres compartir?</Text>
         <View style={styles.visibilityRow}>

@@ -190,9 +190,6 @@ const PostDetailScreen = () => {
       if (userObj.username) {
         return userObj.username;
       }
-      if (userObj.email) {
-        return userObj.email.split('@')[0];
-      }
     }
     return 'Anónimo';
   };
@@ -362,6 +359,7 @@ const PostDetailScreen = () => {
               currentUserId={currentUserId}
               navigation={navigation}
               report={{ targetType: 'forum_post', targetId: post.id }}
+              onBlocked={() => (navigation.canGoBack() ? navigation.goBack() : navigation.navigate('ForumMain'))}
               editLabel="Editar post"
               deleteLabel="Eliminar post"
               {...(currentUserId === post.user?.id

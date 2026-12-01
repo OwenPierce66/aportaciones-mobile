@@ -6,6 +6,7 @@ import Modal from './Modal';
 import { Ionicons } from '@expo/vector-icons'; // Switch no se usa aquí, se usa en el componente ToggleOption
 import api from '../api';
 import CategorySearchInput from './CategorySearchInput';
+import { PETITION_STATUSES, sameStatus } from '../utils/petitionStatus';
 
 // ⚡ DICCIONARIO INTELIGENTE DE SUBTEMAS
 const PREDEFINED_SUBTEMAS = {
@@ -30,95 +31,22 @@ const ToggleOption = ({ label, value, onValueChange }) => (
   </View>
 );
 
-const ROW_HEIGHT = 45;
-const DraggableCategory = ({ cat, index, categories, selectedCategory, setSelectedCategory, isSuper, handleDeleteCat, setScrollEnabled, onReorder }) => {
+const ROW_HEIGHT = 46;
+const ROW_GAP = 8;
+const ROW_STEP = ROW_HEIGHT + ROW_GAP; // lo que se mueve una fila al arrastrarla
+
+// Arrastrar una fila (por su agarradera) a otra posición de la lista.
+const useDragReorder = ({ index, items, onReorder, setScrollEnabled }) => {
   const pan = useRef(new Animated.Value(0)).current;
   const [isDragging, setIsDragging] = useState(false);
-  
-  const panResponder = React.useMemo(
-    () => PanResponder.create({
-      onStartShouldSetPanResponder: () => true,
-      onMoveShouldSetPanResponder: () => true,
-      onPanResponderGrant: () => {
-        setIsDragging(true);
-        setScrollEnabled(false);
-        pan.setOffset(0);
-        pan.setValue(0);
-      },
-      onPanResponderMove: Animated.event([null, { dy: pan }], { useNativeDriver: false }),
-      onPanResponderRelease: (e, gestureState) => {
-        setIsDragging(false);
-        setScrollEnabled(true);
-        pan.flattenOffset();
-        
-        const offset = Math.round(gestureState.dy / ROW_HEIGHT);
-        let newIndex = index + offset;
-        if (newIndex < 0) newIndex = 0;
-        if (newIndex >= categories.length) newIndex = categories.length - 1;
-        
-        if (newIndex !== index) {
-          const newCategories = [...categories];
-          const [movedItem] = newCategories.splice(index, 1);
-          newCategories.splice(newIndex, 0, movedItem);
-          onReorder(newCategories);
-        }
-        
-        Animated.spring(pan, {
-          toValue: 0,
-          useNativeDriver: false,
-        }).start();
-      },
-      onPanResponderTerminate: () => {
-        setIsDragging(false);
-        setScrollEnabled(true);
-        Animated.spring(pan, { toValue: 0, useNativeDriver: false }).start();
-      }
-    }),
-    [categories, index, onReorder, pan, setScrollEnabled]
-  );
-
-  return (
-    <Animated.View style={[
-      { flexDirection: 'row', alignItems: 'center', marginBottom: 8, marginRight: 8, height: ROW_HEIGHT },
-      { transform: [{ translateY: pan }], zIndex: isDragging ? 100 : 1, opacity: isDragging ? 0.8 : 1 }
-    ]}>
-      <TouchableOpacity
-        style={[
-          styles.optionBadge,
-          selectedCategory === cat.name && styles.optionBadgeActive,
-          isSuper && { paddingRight: 40, marginBottom: 0, marginRight: 0 }
-        ]}
-        onPress={() => setSelectedCategory(cat.name)}
-      >
-        <Text style={[styles.optionText, selectedCategory === cat.name && styles.optionTextActive]}>
-          {cat.name}
-        </Text>
-      </TouchableOpacity>
-      
-      {isSuper && (
-        <View {...panResponder.panHandlers} style={{ padding: 10, position: 'absolute', right: 35, zIndex: 10 }}>
-          <Ionicons name="menu" size={20} color="#999" />
-        </View>
-      )}
-      
-      {isSuper && (
-        <TouchableOpacity
-          style={{ position: 'absolute', right: 6, top: '50%', marginTop: -10, padding: 8, zIndex: 20, elevation: 10 }}
-          onPress={() => handleDeleteCat(cat.id)}
-          hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
-        >
-          <Ionicons name="close" size={16} color="#ff6b6b" />
-        </TouchableOpacity>
-      )}
-    </Animated.View>
-  );
-};
-
-const DraggableSubtheme = ({ name, index, subthemes, selected, onSelect, onReorder, setScrollEnabled, isSuper, onDelete }) => {
-  const pan = useRef(new Animated.Value(0)).current;
-  const [isDragging, setIsDragging] = useState(false);
-  const panResponder = React.useMemo(
-    () => PanResponder.create({
+  const panResponder = React.useMemo(() => {
+    const finish = (moved) => {
+      setIsDragging(false);
+      setScrollEnabled(true);
+      if (moved) pan.setValue(0);
+      else Animated.spring(pan, { toValue: 0, useNativeDriver: false }).start();
+    };
+    return PanResponder.create({
       onStartShouldSetPanResponder: () => true,
       onMoveShouldSetPanResponder: () => true,
       onPanResponderGrant: () => {
@@ -128,57 +56,79 @@ const DraggableSubtheme = ({ name, index, subthemes, selected, onSelect, onReord
       },
       onPanResponderMove: Animated.event([null, { dy: pan }], { useNativeDriver: false }),
       onPanResponderRelease: (_, gestureState) => {
-        setIsDragging(false);
-        setScrollEnabled(true);
-        const offset = Math.round(gestureState.dy / ROW_HEIGHT);
-        const newIndex = Math.max(0, Math.min(subthemes.length - 1, index + offset));
-
+        const newIndex = Math.max(0, Math.min(items.length - 1, index + Math.round(gestureState.dy / ROW_STEP)));
         if (newIndex !== index) {
-          const reordered = [...subthemes];
+          const reordered = [...items];
           const [movedItem] = reordered.splice(index, 1);
           reordered.splice(newIndex, 0, movedItem);
           onReorder(reordered);
         }
-        Animated.spring(pan, { toValue: 0, useNativeDriver: false }).start();
+        finish(newIndex !== index);
       },
-      onPanResponderTerminate: () => {
-        setIsDragging(false);
-        setScrollEnabled(true);
-        Animated.spring(pan, { toValue: 0, useNativeDriver: false }).start();
-      },
-    }),
-    [index, onReorder, pan, setScrollEnabled, subthemes]
-  );
+      onPanResponderTerminate: () => finish(false),
+    });
+  }, [index, items, onReorder, pan, setScrollEnabled]);
+  return { pan, isDragging, panHandlers: panResponder.panHandlers };
+};
 
-  return (
-    <Animated.View style={[
-      styles.draggableSubtheme,
-      { transform: [{ translateY: pan }], zIndex: isDragging ? 100 : 1, opacity: isDragging ? 0.8 : 1 },
-    ]}>
+// Fila del panel para ordenar temas: el nombre a la izquierda; la agarradera y la X a la
+// derecha, centradas dentro de la misma píldora.
+const OrderRow = ({ label, selected, onPress, drag, onDelete }) => (
+  <Animated.View
+    style={[
+      styles.orderRow,
+      selected && styles.orderRowActive,
+      { transform: [{ translateY: drag.pan }], zIndex: drag.isDragging ? 100 : 1, opacity: drag.isDragging ? 0.85 : 1 },
+    ]}
+  >
+    <TouchableOpacity style={styles.orderRowLabel} onPress={onPress}>
+      <Text style={[styles.optionText, selected && styles.optionTextActive]} numberOfLines={1}>{label}</Text>
+    </TouchableOpacity>
+    <View {...drag.panHandlers} style={styles.orderRowHandle} accessibilityLabel={`Mover ${label}`}>
+      <Ionicons name="reorder-three" size={24} color={selected ? '#fff' : '#adb5bd'} />
+    </View>
+    {onDelete ? (
       <TouchableOpacity
-        style={[styles.optionBadge, selected && styles.optionBadgeActive, styles.draggableSubthemeButton]}
-        onPress={onSelect}
+        style={[styles.orderRowDelete, selected && styles.orderRowDeleteActive]}
+        onPress={onDelete}
+        hitSlop={{ top: 8, bottom: 8, left: 6, right: 6 }}
+        accessibilityLabel={`Eliminar ${label}`}
       >
-        <Text style={[styles.optionText, selected && styles.optionTextActive]}>{name}</Text>
+        <Ionicons name="close" size={16} color={selected ? '#fff' : '#fa5252'} />
       </TouchableOpacity>
-      <View {...panResponder.panHandlers} style={styles.dragHandle}>
-        <Ionicons name="menu" size={20} color="#999" />
-      </View>
-      {isSuper && (
-        <TouchableOpacity
-          style={styles.subthemeDeleteButton}
-          onPress={() => onDelete(name)}
-          hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-          accessibilityLabel={`Eliminar ${name}`}
-        >
-          <Ionicons name="close" size={12} color="#fff" />
-        </TouchableOpacity>
-      )}
-    </Animated.View>
+    ) : null}
+  </Animated.View>
+);
+
+const DraggableCategory = ({ cat, index, categories, selectedCategory, setSelectedCategory, canDelete, handleDeleteCat, setScrollEnabled, onReorder }) => {
+  const drag = useDragReorder({ index, items: categories, onReorder, setScrollEnabled });
+  return (
+    <OrderRow
+      label={cat.name}
+      selected={selectedCategory === cat.name}
+      onPress={() => setSelectedCategory(cat.name)}
+      drag={drag}
+      onDelete={canDelete ? () => handleDeleteCat(cat.id) : null}
+    />
   );
 };
 
-const FilterModal = ({ visible, onClose, onApply, currentCategory, currentStatus, currentDateFilter, currentSortBy, currentFavorites, currentFavoriteUsers, currentFollowedUsers, currentVerifiedUsers, currentRecommendedUsers, currentAppLiked, currentAdminUsers, currentVideosOnly, showVideoOnlyFilter = false, isSuperAdmin, currentPch }) => {
+const DraggableSubtheme = ({ name, index, subthemes, selected, onSelect, onReorder, setScrollEnabled, isSuper, onDelete }) => {
+  const drag = useDragReorder({ index, items: subthemes, onReorder, setScrollEnabled });
+  return (
+    <OrderRow
+      label={name}
+      selected={selected}
+      onPress={onSelect}
+      drag={drag}
+      onDelete={isSuper ? () => onDelete(name) : null}
+    />
+  );
+};
+
+const FilterModal = ({ visible, onClose, onApply, currentCategory, currentStatus, currentDateFilter, currentSortBy, currentFavorites, currentFavoriteUsers, currentFollowedUsers, currentVerifiedUsers, currentRecommendedUsers, currentAppLiked, currentAdminUsers, currentVideosOnly, showVideoOnlyFilter = false, isSuperAdmin, currentPch,
+  // Inicio general: Todo / Mis temas / Siguiendo y el botón para editar los temas.
+  showFeedMode = false, currentMyTopics = false, feedTopics = [], onEditTopics }) => {
   const [categories, setCategories] = useState([]);
   const [selectedCategory, setSelectedCategory] = useState('');
   const [selectedStatus, setSelectedStatus] = useState('');
@@ -195,6 +145,17 @@ const FilterModal = ({ visible, onClose, onApply, currentCategory, currentStatus
   const [appLikedOnly, setAppLikedOnly] = useState(currentAppLiked || false);
   const [adminUsersOnly, setAdminUsersOnly] = useState(currentAdminUsers || false);
   const [videosOnly, setVideosOnly] = useState(currentVideosOnly || false);
+  const [myTopicsOnly, setMyTopicsOnly] = useState(Boolean(currentMyTopics));
+  const feedMode = followedUsersOnly ? 'siguiendo' : myTopicsOnly ? 'temas' : 'todo';
+  const changeFeedMode = (mode) => {
+    if (mode === 'temas' && !feedTopics?.length) {
+      // Sin temas elegidos todavía: primero se eligen.
+      onEditTopics?.('temas');
+      return;
+    }
+    setMyTopicsOnly(mode === 'temas');
+    setFollowedUsersOnly(mode === 'siguiendo');
+  };
   // ✅ USAMOS LA PROP DIRECTAMENTE, NO UN ESTADO LOCAL
   const isSuper = isSuperAdmin;
   const [newCatName, setNewCatName] = useState('');
@@ -203,14 +164,29 @@ const FilterModal = ({ visible, onClose, onApply, currentCategory, currentStatus
   const [categoriesOrder, setCategoriesOrder] = useState([]);
   const [subthemesTree, setSubthemesTree] = useState(PREDEFINED_SUBTEMAS);
   const [adminSubthemeInputs, setAdminSubthemeInputs] = useState({});
+  // Cada tema (consejos/peticiones/historias) tiene sus propias categorías: solo se agregan o
+  // quitan con ese tema elegido en el Inicio (una misma puede repetirse si se agrega en cada uno).
+  // En la vista general se ven todas, cada nombre una vez.
+  const hasPch = Boolean(String(currentPch || '').trim());
+  const canEditCatalog = isSuper && hasPch;
+  // Las antiguas sin tema solo salen en la vista general; ahí se pueden quitar.
+  const canDeleteCategory = (category) => isSuper && (hasPch || !String(category?.pch || '').trim());
   // The backend parent relation is the only source of truth for the filter.
-  const rootCategories = React.useMemo(
-    () => categories.filter(category => {
+  const rootCategories = React.useMemo(() => {
+    const roots = categories.filter(category => {
       const normalized = String(category.name || '').trim().toLowerCase();
       return category.parent == null && !['aprobada', 'aprobadas', 'aprovada', 'aprovadas'].includes(normalized);
-    }),
-    [categories]
-  );
+    });
+    if (hasPch) return roots;
+    const byName = new Map();
+    roots.forEach((category) => {
+      const key = String(category.name || '').trim().toLowerCase();
+      const current = byName.get(key);
+      // Se prefiere la antigua sin tema: es la que se puede quitar desde aquí.
+      if (!current || (current.pch && !category.pch)) byName.set(key, category);
+    });
+    return [...byName.values()];
+  }, [categories, hasPch]);
   const legacyApprovalCategories = React.useMemo(
     () => categories.filter(category => (
       ['aprobada', 'aprobadas', 'aprovada', 'aprovadas'].includes(
@@ -237,20 +213,28 @@ const FilterModal = ({ visible, onClose, onApply, currentCategory, currentStatus
   };
   const displayedSubthemesFor = (parentName) => {
     const subthemes = childrenFor(parentName);
-    if (String(parentName).trim().replace(/\s+/g, ' ').toLowerCase() !== 'grabar podcast') {
+    // En PETICIONES los estados ya van arriba ("Estado de la petición").
+    if (isPetitionsPch || String(parentName).trim().replace(/\s+/g, ' ').toLowerCase() !== 'grabar podcast') {
       return subthemes;
     }
     return [...subthemes, 'Procesando', 'Aprobadas'];
   };
   const childCategoriesFor = (parentName) => {
-    const parent = categories.find(
-      category => String(category.name).trim().toLowerCase() === String(parentName).trim().toLowerCase()
+    // En la vista general puede haber la misma categoría en varios temas: se juntan sus subtemas.
+    const parentKey = String(parentName).trim().toLowerCase();
+    const parentIds = new Set(
+      categories
+        .filter(category => String(category.name).trim().toLowerCase() === parentKey)
+        .map(category => String(category.id))
     );
-    const children = parent
-      ? categories.filter(category => (
-        category.parent != null && String(category.parent) === String(parent.id)
-      ))
-      : [];
+    const seenNames = new Set();
+    const children = categories.filter(category => {
+      if (category.parent == null || !parentIds.has(String(category.parent))) return false;
+      const nameKey = String(category.name).trim().toLowerCase();
+      if (seenNames.has(nameKey)) return false;
+      seenNames.add(nameKey);
+      return true;
+    });
     const savedOrder = subthemesTree[String(parentName).trim().toLowerCase()];
     if (!Array.isArray(savedOrder)) return children;
     return [...children].sort((a, b) => {
@@ -305,11 +289,11 @@ const FilterModal = ({ visible, onClose, onApply, currentCategory, currentStatus
   };
 
   const handleCreateCat = async () => {
-    if (!newCatName.trim()) return;
+    if (!newCatName.trim() || !hasPch) return;
     setIsCreating(true);
     try {
-      // ⚡ La categoría nace asignada al PCH que se está viendo (vacío = global)
-      await api.post("new-categories/", { name: newCatName.trim(), pch: currentPch || '' });
+      // La categoría es solo del tema que se está viendo.
+      await api.post("new-categories/", { name: newCatName.trim(), pch: currentPch });
       setNewCatName("");
       fetchCategories();
     } catch (error) {
@@ -353,7 +337,8 @@ const FilterModal = ({ visible, onClose, onApply, currentCategory, currentStatus
     setAppLikedOnly(currentAppLiked || false);
     setAdminUsersOnly(currentAdminUsers || false);
     setVideosOnly(currentVideosOnly || false);
-  }, [currentCategory, currentStatus, currentDateFilter, currentSortBy, currentFavorites, currentFavoriteUsers, currentFollowedUsers, currentVerifiedUsers, currentRecommendedUsers, currentAppLiked, currentAdminUsers, currentVideosOnly, visible, subthemesTree]);
+    setMyTopicsOnly(Boolean(currentMyTopics));
+  }, [currentCategory, currentStatus, currentDateFilter, currentSortBy, currentFavorites, currentFavoriteUsers, currentFollowedUsers, currentVerifiedUsers, currentRecommendedUsers, currentAppLiked, currentAdminUsers, currentVideosOnly, currentMyTopics, visible, subthemesTree]);
 
   const fetchCategories = async () => {
     try {
@@ -504,7 +489,8 @@ const FilterModal = ({ visible, onClose, onApply, currentCategory, currentStatus
       setSelectedCategory('');
       setSelectedSubcategories([]);
       setActiveSearchLevel(-1);
-      setSelectedStatus('');
+      // En PETICIONES el estado no depende del tema.
+      if (!isPetitionsPch) setSelectedStatus('');
       return;
     }
     setSelectedSubcategories(prev => prev.slice(0, level - 1));
@@ -525,7 +511,7 @@ const FilterModal = ({ visible, onClose, onApply, currentCategory, currentStatus
   // ⚡ LÓGICA DE ADMIN PARA GUARDAR SUBTEMAS CONSECUTIVOS AL ÁRBOL Y A LA DB
   const handleAdminAddSubtheme = async (parentTheme) => {
     const text = adminSubthemeInputs[parentTheme];
-    if (!text || !text.trim()) return;
+    if (!text || !text.trim() || !hasPch) return;
     const newSubTheme = text.trim();
     const parent = categories.find(
       category => String(category.name).trim().toLowerCase() === parentTheme.trim().toLowerCase()
@@ -533,7 +519,7 @@ const FilterModal = ({ visible, onClose, onApply, currentCategory, currentStatus
     try {
       await api.post('new-categories/', {
         name: newSubTheme,
-        pch: currentPch || '',
+        pch: currentPch,
         parent: parent?.id || null,
       });
       await fetchCategories();
@@ -570,6 +556,7 @@ const FilterModal = ({ visible, onClose, onApply, currentCategory, currentStatus
       app_liked_only: appLikedOnly,
       admin_users_only: adminUsersOnly,
       videos_only: videosOnly,
+      ...(showFeedMode ? { my_topics: myTopicsOnly } : {}),
     });
     onClose();
   };
@@ -589,6 +576,7 @@ const FilterModal = ({ visible, onClose, onApply, currentCategory, currentStatus
     setAppLikedOnly(false);
     setAdminUsersOnly(false);
     setVideosOnly(showVideoOnlyFilter);
+    // Todo / Mis temas es el modo guardado del Inicio, no un filtro: limpiar no lo cambia.
     onApply({
       category: '',
       status: '',
@@ -623,6 +611,77 @@ const FilterModal = ({ visible, onClose, onApply, currentCategory, currentStatus
           </View>
 
           <ScrollView style={styles.content} scrollEnabled={scrollEnabled}>
+            {showFeedMode ? (
+              <View style={styles.feedModeSection}>
+                <Text style={styles.hierarchyTitle}>Qué ver en el Inicio</Text>
+                <View style={styles.optionsContainer}>
+                  {[
+                    { value: 'todo', label: 'Todo', icon: 'globe-outline' },
+                    { value: 'temas', label: 'Mis temas', icon: 'sparkles-outline' },
+                    { value: 'siguiendo', label: 'Siguiendo', icon: 'people-outline' },
+                  ].map(({ value, label, icon }) => {
+                    const active = feedMode === value;
+                    return (
+                      <TouchableOpacity
+                        key={value}
+                        style={[styles.optionBadge, styles.feedModeBadge, active && styles.optionBadgeActive]}
+                        onPress={() => changeFeedMode(value)}
+                        accessibilityRole="button"
+                        accessibilityState={{ selected: active }}
+                      >
+                        <Ionicons name={icon} size={15} color={active ? '#fff' : '#555'} />
+                        <Text style={[styles.optionText, active && styles.optionTextActive]}>{label}</Text>
+                      </TouchableOpacity>
+                    );
+                  })}
+                </View>
+                <Text style={styles.feedModeHint}>
+                  Todo y Mis temas se guardan: el Inicio empieza así la próxima vez. Siguiendo es solo por ahora.
+                </Text>
+                <TouchableOpacity
+                  style={styles.feedTopicsRow}
+                  onPress={() => onEditTopics?.(myTopicsOnly ? 'temas' : null)}
+                  accessibilityRole="button"
+                  accessibilityLabel="Editar mis temas"
+                >
+                  <Text style={styles.feedTopicsText} numberOfLines={2}>
+                    {feedTopics?.length ? `Mis temas: ${feedTopics.join(', ')}` : 'Aún no eliges tus temas'}
+                  </Text>
+                  <View style={styles.feedTopicsEdit}>
+                    <Ionicons name="create-outline" size={16} color="#4dabf7" />
+                    <Text style={styles.feedTopicsEditText}>Editar</Text>
+                  </View>
+                </TouchableOpacity>
+              </View>
+            ) : null}
+            {isPetitionsPch ? (
+              <View style={styles.petitionStatusSection}>
+                <Text style={styles.hierarchyTitle}>Estado de la petición</Text>
+                <View style={styles.optionsContainer}>
+                  {PETITION_STATUSES.map((status) => {
+                    const active = sameStatus(selectedStatus, status.value);
+                    return (
+                      <TouchableOpacity
+                        key={status.value}
+                        style={[
+                          styles.optionBadge, styles.statusBadge, { borderColor: status.color },
+                          active && { backgroundColor: status.color },
+                        ]}
+                        onPress={() => setSelectedStatus(active ? '' : status.value)}
+                        accessibilityRole="button"
+                        accessibilityState={{ selected: active }}
+                      >
+                        <Ionicons name={status.icon} size={15} color={active ? '#fff' : status.color} />
+                        <Text style={[styles.optionText, styles.statusText, { color: active ? '#fff' : status.color }]}>
+                          {status.label}
+                        </Text>
+                      </TouchableOpacity>
+                    );
+                  })}
+                </View>
+                <Text style={styles.customSubcategoryHint}>Sin elegir ninguno salen todas las peticiones.</Text>
+              </View>
+            ) : null}
             <View style={styles.hierarchyContainer}>
               <Text style={styles.hierarchyTitle}>Temas</Text>
               <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.horizontalOptions}>
@@ -635,14 +694,14 @@ const FilterModal = ({ visible, onClose, onApply, currentCategory, currentStatus
                 {rootCategories.map(category => (
                   <View key={category.id} style={styles.hierarchyBadgeWrapper}>
                     <TouchableOpacity
-                      style={[styles.hierarchyBadge, selectedCategory === category.name && styles.hierarchyBadgeActive, isSuper && styles.hierarchyBadgeWithDelete]}
+                      style={[styles.hierarchyBadge, selectedCategory === category.name && styles.hierarchyBadgeActive, canDeleteCategory(category) && styles.hierarchyBadgeWithDelete]}
                       onPress={() => selectMainCategory(category.name)}
                     >
                       <Text style={[styles.hierarchyText, selectedCategory === category.name && styles.hierarchyTextActive]}>
                         {category.name}
                       </Text>
                     </TouchableOpacity>
-                    {isSuper && (
+                    {canDeleteCategory(category) && (
                       <TouchableOpacity
                         style={styles.hierarchyDeleteButton}
                         onPress={() => handleDeleteCat(category.id)}
@@ -658,7 +717,7 @@ const FilterModal = ({ visible, onClose, onApply, currentCategory, currentStatus
 
               {selectedCategory !== '' && [selectedCategory, ...selectedSubcategories].map((parentTheme, level) => {
                 const subthemes = displayedSubthemesFor(parentTheme);
-                if (subthemes.length === 0 && !isSuper) return null;
+                if (subthemes.length === 0 && !canEditCatalog) return null;
                 const selectedSubtheme = selectedSubcategories[level];
 
                 return (
@@ -676,7 +735,7 @@ const FilterModal = ({ visible, onClose, onApply, currentCategory, currentStatus
                                   || (isPodcastStatus(parentTheme, subtheme) &&
                                     isSelectedPodcastStatus(subtheme))
                                 ) && styles.hierarchyBadgeActive,
-                                isSuper && styles.hierarchyBadgeWithDelete,
+                                canEditCatalog && styles.hierarchyBadgeWithDelete,
                               ]}
                               onPress={() => {
                                 if (isPodcastStatus(parentTheme, subtheme)) {
@@ -698,7 +757,7 @@ const FilterModal = ({ visible, onClose, onApply, currentCategory, currentStatus
                                 {subtheme}
                               </Text>
                             </TouchableOpacity>
-                            {isSuper && !isPodcastStatus(parentTheme, subtheme) && (
+                            {canEditCatalog && !isPodcastStatus(parentTheme, subtheme) && (
                               <TouchableOpacity
                                 style={styles.hierarchyDeleteButton}
                                 onPress={() => handleDeleteCat(childCategoriesFor(parentTheme).find(child => child.name === subtheme)?.id)}
@@ -712,7 +771,7 @@ const FilterModal = ({ visible, onClose, onApply, currentCategory, currentStatus
                         ))}
                       </ScrollView>
                     ) : null}
-                    {isSuper ? (
+                    {canEditCatalog ? (
                       <View style={styles.addManualSubthemeContainer}>
                         <TextInput
                           style={[styles.manualSubthemeInput, styles.adminSubthemeInput]}
@@ -852,22 +911,25 @@ const FilterModal = ({ visible, onClose, onApply, currentCategory, currentStatus
                   Mis Usuarios Favoritos
                 </Text>
               </TouchableOpacity>
-              <TouchableOpacity
-                style={[
-                  styles.optionBadge,
-                  followedUsersOnly && styles.optionBadgeActive,
-                ]}
-                onPress={() => setFollowedUsersOnly(!followedUsersOnly)}
-              >
-                <Text
+              {/* En el Inicio general ya está arriba como "Siguiendo". */}
+              {!showFeedMode && (
+                <TouchableOpacity
                   style={[
-                    styles.optionText,
-                    followedUsersOnly && styles.optionTextActive,
+                    styles.optionBadge,
+                    followedUsersOnly && styles.optionBadgeActive,
                   ]}
+                  onPress={() => setFollowedUsersOnly(!followedUsersOnly)}
                 >
-                  Personas que sigo
-                </Text>
-              </TouchableOpacity>
+                  <Text
+                    style={[
+                      styles.optionText,
+                      followedUsersOnly && styles.optionTextActive,
+                    ]}
+                  >
+                    Personas que sigo
+                  </Text>
+                </TouchableOpacity>
+              )}
               <TouchableOpacity
                 style={[
                   styles.optionBadge,
@@ -956,17 +1018,16 @@ const FilterModal = ({ visible, onClose, onApply, currentCategory, currentStatus
             {isSuper ? (
               <>
                 <Text style={styles.sectionTitle}>Ordenar y administrar temas</Text>
-                <View style={[styles.optionsContainer, { flexDirection: 'column' }]}>
+                <View>
                   {rootCategories.map((cat, index) => (
                     <DraggableCategory
                       key={cat.id}
                       cat={cat}
                       index={index}
                       categories={rootCategories}
-                      setCategories={setCategories}
                       selectedCategory={selectedCategory}
                       setSelectedCategory={selectMainCategory}
-                      isSuper={isSuper}
+                      canDelete={canDeleteCategory(cat)}
                       handleDeleteCat={handleDeleteCat}
                       setScrollEnabled={setScrollEnabled}
                       onReorder={reorderRootCategories}
@@ -1007,7 +1068,7 @@ const FilterModal = ({ visible, onClose, onApply, currentCategory, currentStatus
                           onSelect={() => selectSubcategoryAtLevel(subtheme, level)}
                           onReorder={reordered => saveSubthemesOrder(parentTheme, reordered)}
                           setScrollEnabled={setScrollEnabled}
-                          isSuper={isSuper}
+                          isSuper={canEditCatalog}
                           onDelete={name => handleDeleteCat(childCategoriesFor(parentTheme).find(child => child.name === name)?.id)}
                         />
                       ))}
@@ -1020,6 +1081,12 @@ const FilterModal = ({ visible, onClose, onApply, currentCategory, currentStatus
             {isSuper && (
               <View style={styles.adminSection}>
                 <Text style={styles.adminTitle}>Panel Administrador</Text>
+                {!hasPch ? (
+                  <Text style={styles.adminHint}>
+                    Cada sección tiene sus propios temas. Para agregar o quitar uno, elige primero
+                    CONSEJOS, PETICIONES o HISTORIAS en el Inicio y vuelve a abrir el filtro.
+                  </Text>
+                ) : (
                 <View style={styles.createCategoryContainer}>
                   <TextInput
                     style={styles.categoryInput}
@@ -1035,6 +1102,7 @@ const FilterModal = ({ visible, onClose, onApply, currentCategory, currentStatus
                     <Text style={styles.createCategoryBtnText}>Crear</Text>
                   </TouchableOpacity>
                 </View>
+                )}
               </View>
             )}
           </ScrollView>
@@ -1055,6 +1123,19 @@ const FilterModal = ({ visible, onClose, onApply, currentCategory, currentStatus
 
 const styles = StyleSheet.create({
   hierarchyContainer: { marginBottom: 22 },
+  feedModeSection: { marginBottom: 22 },
+  feedModeHint: { fontSize: 12, color: '#868e96', marginTop: 2, marginBottom: 4 },
+  petitionStatusSection: { marginBottom: 22 },
+  statusBadge: { flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: '#fff', borderWidth: 1.5 },
+  statusText: { fontWeight: '700' },
+  feedModeBadge: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  feedTopicsRow: {
+    flexDirection: 'row', alignItems: 'center', gap: 10, marginTop: 12,
+    paddingHorizontal: 12, paddingVertical: 10, borderRadius: 12, backgroundColor: '#f4f9ff',
+  },
+  feedTopicsText: { flex: 1, fontSize: 13, color: '#495057' },
+  feedTopicsEdit: { flexDirection: 'row', alignItems: 'center', gap: 4 },
+  feedTopicsEditText: { fontSize: 13, fontWeight: '700', color: '#4dabf7' },
   hierarchyLevel: { marginTop: 14 },
   hierarchyTitle: { marginBottom: 8, fontSize: 14, fontWeight: '800', color: '#333' },
   horizontalOptions: { gap: 8, paddingRight: 14 },
@@ -1092,10 +1173,15 @@ const styles = StyleSheet.create({
   legacyCategoryRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 8 },
   legacyCategoryText: { color: '#995000', fontWeight: '700' },
   legacyDeleteButton: { width: 28, height: 28, borderRadius: 14, backgroundColor: '#ff6b6b', alignItems: 'center', justifyContent: 'center' },
-  draggableSubtheme: { position: 'relative', flexDirection: 'row', alignItems: 'center', height: ROW_HEIGHT, marginBottom: 8 },
-  draggableSubthemeButton: { flex: 1, marginRight: 0, marginBottom: 0, paddingRight: 44 },
-  dragHandle: { position: 'absolute', right: 4, padding: 10, zIndex: 10 },
-  subthemeDeleteButton: { position: 'absolute', right: 42, top: -5, width: 18, height: 18, borderRadius: 9, backgroundColor: '#ff6b6b', alignItems: 'center', justifyContent: 'center', zIndex: 20, elevation: 5 },
+  orderRow: {
+    flexDirection: 'row', alignItems: 'center', height: ROW_HEIGHT, marginBottom: ROW_GAP, paddingRight: 6,
+    borderRadius: ROW_HEIGHT / 2, backgroundColor: '#f0f0f0', borderWidth: 1, borderColor: '#e0e0e0',
+  },
+  orderRowActive: { backgroundColor: '#4dabf7', borderColor: '#4dabf7' },
+  orderRowLabel: { flex: 1, alignSelf: 'stretch', justifyContent: 'center', paddingLeft: 16, paddingRight: 8 },
+  orderRowHandle: { width: 40, alignSelf: 'stretch', alignItems: 'center', justifyContent: 'center' },
+  orderRowDelete: { width: 30, height: 30, borderRadius: 15, marginLeft: 2, backgroundColor: '#ffe3e3', alignItems: 'center', justifyContent: 'center' },
+  orderRowDeleteActive: { backgroundColor: 'rgba(255,255,255,0.25)' },
   addManualSubthemeContainer: {
     flexDirection: 'row',
     marginTop: 10,
@@ -1122,6 +1208,7 @@ const styles = StyleSheet.create({
   },
   adminSection: { marginTop: 20, padding: 15, backgroundColor: '#f8f9fa', borderRadius: 12, borderWidth: 1, borderColor: '#e0e0e0' },
   adminTitle: { fontSize: 16, fontWeight: 'bold', color: '#d9534f', marginBottom: 5 },
+  adminHint: { fontSize: 13, color: '#666', lineHeight: 18 },
   createCategoryContainer: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   categoryInput: { flex: 1, height: 40, backgroundColor: '#fff', borderWidth: 1, borderColor: '#ccc', borderRadius: 8, paddingHorizontal: 10 },
   createCategoryBtn: { backgroundColor: '#d9534f', paddingHorizontal: 15, height: 40, justifyContent: 'center', alignItems: 'center', borderRadius: 8 },

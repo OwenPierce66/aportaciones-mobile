@@ -62,6 +62,8 @@ export const queryClient = new QueryClient({
 const clearUserCache = async () => {
   // El "ver como" de esta sesión no pasa a la siguiente.
   setViewAs(null);
+  // Ni el modo con que empieza el Inicio (lo vuelve a decir el servidor al entrar).
+  forgetFeedStart();
   try {
     queryClient.clear();
     await asyncStoragePersister.removeClient();
@@ -99,13 +101,18 @@ import AdminScreen from './screens/AdminScreen';
 import TopScreen from './screens/TopScreen';
 import MapScreen from './screens/MapScreen';
 import { setViewAs } from './hooks/useViewAs';
+import { forgetFeedStart } from './utils/feedStartMode';
 import CategoryExplorerScreen from './screens/CategoryExplorerScreen';
 import ActivityScreen from './screens/ActivityScreen';
 import ProfileVisitsScreen from './screens/ProfileVisitsScreen';
+import BlockedPeopleScreen from './screens/BlockedPeopleScreen';
+import TermsScreen from './screens/TermsScreen';
+import EarningsScreen from './screens/EarningsScreen';
 import ForgotPasswordScreen from './screens/ForgotPasswordScreen';
 import DeleteAccountScreen from './screens/DeleteAccountScreen';
 
 import { NotificationsProvider } from './contexts/NotificationsContext';
+import { rememberTab } from './utils/lastTab';
 
 const Stack = createStackNavigator();
 const Tab = createBottomTabNavigator();
@@ -291,6 +298,8 @@ const ProfileStackNavigator = () => {
       <Stack.Screen name="ProfileMain" component={ProfileScreen} />
       <Stack.Screen name="Activity" component={ActivityScreen} />
       <Stack.Screen name="ProfileVisits" component={ProfileVisitsScreen} />
+      <Stack.Screen name="BlockedPeople" component={BlockedPeopleScreen} />
+      <Stack.Screen name="Earnings" component={EarningsScreen} />
       <Stack.Screen name="DeleteAccount" component={DeleteAccountScreen} />
       <Stack.Screen name="UserProfile" component={ProfileScreen} />
       <Stack.Screen name="Subscriptions" component={SubscriptionsScreen} />
@@ -320,6 +329,8 @@ const AuthenticatedTabs = () => {
       <Tab.Navigator
       initialRouteName="Tasks"
       backBehavior="none"
+      // De qué pestaña se viene al abrir una historia (ver Stories24hScreen).
+      screenListeners={({ route }) => ({ focus: () => rememberTab(route.name) })}
       screenOptions={({ route }) => ({
         headerShown: false,
         tabBarShowLabel: false,
@@ -540,21 +551,24 @@ usePushNotifications(navigationRef);
       clearUserCache();
       dispatch({ type: 'SIGN_OUT' });
     };
+    authInterceptorController.termsRequired = () => { refreshCurrentUser().catch(() => {}); };
     return () => {
       authInterceptorController.signOut = null;
+      authInterceptorController.termsRequired = null;
     };
-  }, []);
+  }, [refreshCurrentUser]);
   // ⚡ 2. DEFINIMOS LAS FUNCIONES DEL CONTROL REMOTO
   const authContext = useMemo(() => ({
-signIn: async (token) => {
-  dispatch({ type: 'SIGN_IN', token });
-  try {
-    await refreshCurrentUser();
-  } catch (error) {
-    console.error('[App] No se pudo cargar el usuario después de iniciar sesión:', error.response?.data || error);
-  }
-  registerForPush(); // ← agregar esta línea
-},
+    signIn: async (token) => {
+      // Primero la cuenta: si falta aceptar los términos, la app no se alcanza a ver.
+      try {
+        await refreshCurrentUser();
+      } catch (error) {
+        console.error('[App] No se pudo cargar el usuario después de iniciar sesión:', error.response?.data || error);
+      }
+      dispatch({ type: 'SIGN_IN', token });
+      registerForPush();
+    },
     signOut: async ({ accountDeleted = false } = {}) => {
       try {
         // Con la cuenta ya borrada no queda nada que cerrar en el servidor.
@@ -625,6 +639,11 @@ signIn: async (token) => {
                         <Stack.Screen name="Login" component={LoginScreen} />
                         <Stack.Screen name="Register" component={RegisterScreen} />
                         <Stack.Screen name="ForgotPassword" component={ForgotPasswordScreen} />
+                      </>
+                    ) : currentUser?.terms_accepted === false ? (
+                      <>
+                        <Stack.Screen name="Terms" component={TermsScreen} />
+                        <Stack.Screen name="DeleteAccount" component={DeleteAccountScreen} />
                       </>
                     ) : (
                       <Stack.Screen name="Home" component={AuthenticatedTabs} />

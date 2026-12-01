@@ -151,7 +151,7 @@ const ChatListScreen = ({ navigation }) => {
   }, [fetchUsers]);
 
   const startDirectChat = useCallback((targetUser) => {
-    const username = targetUser.username || targetUser.name || targetUser.email || 'Usuario';
+    const username = targetUser.username || targetUser.name || 'Usuario';
     const avatar = getImageUrl(targetUser.user_image || targetUser.image)
       || `https://ui-avatars.com/api/?name=${encodeURIComponent(username)}&background=4dabf7&color=fff`;
     setIsUsersModalVisible(false);
@@ -209,7 +209,7 @@ const ChatListScreen = ({ navigation }) => {
     const query = userSearchText.trim().toLowerCase();
     return users.filter((user) => {
       if (String(user.id) === String(currentUserId)) return false;
-      const name = String(user.username || user.name || user.email || '').toLowerCase();
+      const name = String(user.username || user.name || '').toLowerCase();
       return !query || name.includes(query);
     });
   }, [users, currentUserId, userSearchText]);
@@ -468,7 +468,7 @@ const ChatListScreen = ({ navigation }) => {
                 data={visibleUsers}
                 keyExtractor={(item) => String(item.id)}
                 renderItem={({ item }) => {
-                  const name = item.username || item.name || item.email || 'Usuario';
+                  const name = item.username || item.name || 'Usuario';
                   const avatar = getImageUrl(item.user_image || item.image)
                     || `https://ui-avatars.com/api/?name=${encodeURIComponent(name)}`;
                   return (
@@ -538,7 +538,7 @@ const ChatListScreen = ({ navigation }) => {
                 keyExtractor={(item) => String(item.id)}
                 renderItem={({ item }) => {
                   const selected = selectedMemberIds.includes(item.id);
-                  const name = item.username || item.name || item.email || 'Usuario';
+                  const name = item.username || item.name || 'Usuario';
                   const avatar = getImageUrl(item.user_image || item.image)
                     || `https://ui-avatars.com/api/?name=${encodeURIComponent(name)}`;
                   return (
