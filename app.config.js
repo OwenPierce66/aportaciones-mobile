@@ -28,7 +28,7 @@ module.exports = {
   expo: {
     name:        'Aportaciones',
     slug:        'aportaciones-mobile',
-    version:     '1.0.0',
+    version:     '1.0.1',
     orientation: 'portrait',
     userInterfaceStyle: 'light',
     // Ícono: la A roja dentro de un círculo rojo delgado, fondo blanco (fuentes .svg en assets/).
@@ -51,7 +51,7 @@ module.exports = {
       },
       // Play rechaza un AAB con un versionCode que ya subiste: súbelo en 1 en cada versión que
       // mandes a Play (y cambia `version` arriba, que es lo que ve el usuario).
-      versionCode: 1,
+      versionCode: 2,
       // Permisos que traen las librerías y la app no usa. Play pide justificar los de fotos y
       // videos (READ_MEDIA_*) y solo los acepta si la app necesita ver toda la galería; para
       // guardar descargas no hacen falta.
